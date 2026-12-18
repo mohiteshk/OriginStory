@@ -5,6 +5,7 @@ import { createChapterHeader } from '../ui/ChapterHeader';
 import { SoundFX } from '../audio/SoundFX';
 import {
   CH5_BALLTOSS_INTRO,
+  CH5_BANTER,
   CH5_BOWLING_INTRO,
   CH5_DEBRIEF,
   CH5_SETUP,
@@ -38,9 +39,11 @@ export class Chapter5ArcadeScene extends Phaser.Scene {
   private stageContainer!: Phaser.GameObjects.Container;
   private promptText!: Phaser.GameObjects.Text;
 
-  // Walking duo on arcade floor
+  // Walking duo on arcade floor (always using Ch.5 arcade outfits)
   private player!: Phaser.GameObjects.Sprite;
   private gf!: Phaser.GameObjects.Sprite;
+  private playerAnimPrefix = 'me_arcade';
+  private gfAnimPrefix = 'gf_arcade';
   private playerDir: WalkDir = 'down';
   private gfDir: WalkDir = 'down';
   private autoWalkTarget?: { x: number; y: number; action: () => void };
@@ -111,12 +114,17 @@ export class Chapter5ArcadeScene extends Phaser.Scene {
     this.floorContainer = this.add.container(0, 0).setDepth(40);
     this.buildArcadeFloor();
 
+    const gfSheetKey = this.textures.exists('gf_walk_arcade') ? 'gf_walk_arcade' : 'gf_walk';
+    const meSheetKey = this.textures.exists('me_walk_arcade') ? 'me_walk_arcade' : 'me_walk';
+    this.gfAnimPrefix = this.anims.exists('gf_arcade_down') ? 'gf_arcade' : 'gf_walk';
+    this.playerAnimPrefix = this.anims.exists('me_arcade_down') ? 'me_arcade' : 'me_walk';
+
     this.gf = this.add
-      .sprite(284, 198, 'gf_walk', getIdleFrame('down'))
+      .sprite(284, 198, gfSheetKey, getIdleFrame('down'))
       .setDisplaySize(36, 48)
       .setDepth(60);
     this.player = this.add
-      .sprite(346, 198, 'me_walk', getIdleFrame('down'))
+      .sprite(346, 198, meSheetKey, getIdleFrame('down'))
       .setDisplaySize(36, 48)
       .setDepth(65);
 
@@ -462,6 +470,7 @@ export class Chapter5ArcadeScene extends Phaser.Scene {
             standingLeft === 0 ? `STRIKE! +${hitCount * 10 + bonus}` : `+${hitCount * 10} TIX`
           );
           if (standingLeft === 0) {
+            this.dialogue.showBanter(CH5_BANTER.strike, 2000);
             this.time.delayedCall(450, () => {
               if (this.stage === 'bowling') this.setupBowlingPins();
             });
@@ -469,6 +478,7 @@ export class Chapter5ArcadeScene extends Phaser.Scene {
         } else {
           SoundFX.bump();
           this.addTickets(5, 320, 120, 'GUTTER! +5 PITY');
+          this.dialogue.showBanter(CH5_BANTER.gutter, 2000);
         }
 
         this.time.delayedCall(420, () => {
@@ -570,6 +580,7 @@ export class Chapter5ArcadeScene extends Phaser.Scene {
           SoundFX.clack();
           this.addTickets(knockedNow * 15, targetX, 130, `CRASH! +${knockedNow * 15}`);
           if (this.dolls.every((d) => d.knocked)) {
+            this.dialogue.showBanter(CH5_BANTER.crash, 2000);
             this.time.delayedCall(380, () => {
               if (this.stage === 'balltoss') this.spawnDollPyramid();
             });
@@ -614,8 +625,8 @@ export class Chapter5ArcadeScene extends Phaser.Scene {
 
     this.player.setPosition(286, 206).setVisible(true).setDepth(200);
     this.gf.setPosition(332, 206).setVisible(true).setDepth(200);
-    this.player.anims.play('me_walk_idle_up', true);
-    this.gf.anims.play('gf_walk_idle_up', true);
+    this.player.anims.play(`${this.playerAnimPrefix}_idle_up`, true);
+    this.gf.anims.play(`${this.gfAnimPrefix}_idle_up`, true);
 
     const highScore = this.tickets >= 200;
     // Beat 3: Debrief
@@ -656,7 +667,7 @@ export class Chapter5ArcadeScene extends Phaser.Scene {
 
       this.player.x = Phaser.Math.Clamp(this.player.x + vx * dt, 70, 570);
       this.player.y = Phaser.Math.Clamp(this.player.y + vy * dt, 146, 250);
-      this.playerDir = updateCharacterWalkState(this.player, 'me_walk', vx, vy, this.playerDir);
+      this.playerDir = updateCharacterWalkState(this.player, this.playerAnimPrefix, vx, vy, this.playerDir);
 
       // GF smoothly follows Me across the arcade floor
       const dxGf = this.player.x - 40 - this.gf.x;
@@ -667,9 +678,9 @@ export class Chapter5ArcadeScene extends Phaser.Scene {
         const gvy = (dyGf / distGf) * 115;
         this.gf.x += gvx * dt;
         this.gf.y += gvy * dt;
-        this.gfDir = updateCharacterWalkState(this.gf, 'gf_walk', gvx, gvy, this.gfDir);
+        this.gfDir = updateCharacterWalkState(this.gf, this.gfAnimPrefix, gvx, gvy, this.gfDir);
       } else {
-        this.gfDir = updateCharacterWalkState(this.gf, 'gf_walk', 0, 0, this.gfDir);
+        this.gfDir = updateCharacterWalkState(this.gf, this.gfAnimPrefix, 0, 0, this.gfDir);
       }
 
       // Check proximity to booths / prize counter

@@ -54,7 +54,9 @@ export class BootScene extends Phaser.Scene {
         continue;
       }
 
-      const spriteMatch = assetPath.match(/\/assets\/sprites\/(me_walk|gf_walk|me_walk_shirtless)\.(png|webp)$/i);
+      const spriteMatch = assetPath.match(
+        /\/assets\/sprites\/(me_walk|gf_walk|me_walk_shirtless|me_walk_arcade|gf_walk_arcade)\.(png|webp)$/i
+      );
       if (spriteMatch) {
         this.load.spritesheet(spriteMatch[1], assetPath, {
           frameWidth: WALK_FRAME_WIDTH,
@@ -95,6 +97,8 @@ export class BootScene extends Phaser.Scene {
     registerCharacterWalkAnimations(this, 'me_walk');
     registerCharacterWalkAnimations(this, 'gf_walk');
     registerCharacterWalkAnimations(this, 'me_walk_shirtless');
+    registerCharacterWalkAnimations(this, 'me_walk_arcade', 'me_arcade');
+    registerCharacterWalkAnimations(this, 'gf_walk_arcade', 'gf_arcade');
     registerJumpAnimations(this, 'me_jump');
 
     this.scene.start('ScrapbookMenuScene');

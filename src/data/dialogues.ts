@@ -701,17 +701,17 @@ export const CH5_SETUP: DialogueLine[] = [
   },
   {
     speaker: 'me',
-    expr: 'happy',
+    expr: 'arcade_happy',
     text: 'So! What are we conquering first?'
   },
   {
     speaker: 'gf',
-    expr: 'smirk',
+    expr: 'arcade_smirk',
     text: 'Everything with a high score. Hope you brought your carrom energy—wait, never mind.'
   },
   {
     speaker: 'me',
-    expr: 'nervous',
+    expr: 'arcade_nervous',
     text: 'Ouch. Right out the gate.'
   }
 ];
@@ -719,12 +719,12 @@ export const CH5_SETUP: DialogueLine[] = [
 export const CH5_SHOOTER_INTRO: DialogueLine[] = [
   {
     speaker: 'me',
-    expr: 'smirk',
+    expr: 'arcade_smirk',
     text: "Cover my flank! Those pixel monsters don't stand a chance."
   },
   {
     speaker: 'gf',
-    expr: 'happy',
+    expr: 'arcade_amused',
     text: 'Try hitting the screen, Water-Type!'
   }
 ];
@@ -732,12 +732,12 @@ export const CH5_SHOOTER_INTRO: DialogueLine[] = [
 export const CH5_BOWLING_INTRO: DialogueLine[] = [
   {
     speaker: 'gf',
-    expr: 'smirk',
+    expr: 'arcade_smirk',
     text: 'My domain. Watch the pins disappear.'
   },
   {
     speaker: 'me',
-    expr: 'nervous',
+    expr: 'arcade_nervous',
     text: 'Please let me get at least one spare...'
   }
 ];
@@ -745,15 +745,33 @@ export const CH5_BOWLING_INTRO: DialogueLine[] = [
 export const CH5_BALLTOSS_INTRO: DialogueLine[] = [
   {
     speaker: 'me',
-    expr: 'happy',
+    expr: 'arcade_happy',
     text: 'Alright, last shot for the tickets! Aim for the middle doll!'
   },
   {
     speaker: 'gf',
-    expr: 'happy',
+    expr: 'arcade_excited',
     text: "Ooh, that's enough for the prize counter!"
   }
 ];
+
+export const CH5_BANTER = {
+  strike: {
+    speaker: 'gf',
+    expr: 'arcade_excited',
+    text: 'STRIKE!! Ticket jackpot incoming!'
+  } as DialogueLine,
+  gutter: {
+    speaker: 'gf',
+    expr: 'arcade_amused',
+    text: 'Bold strategy aiming for the gutter, Water-Type.'
+  } as DialogueLine,
+  crash: {
+    speaker: 'me',
+    expr: 'arcade_proud',
+    text: 'BOOM! Knocked the whole pyramid flat!'
+  } as DialogueLine
+};
 
 export const CH5_DEBRIEF: DialogueLine[] = [
   {
@@ -762,22 +780,22 @@ export const CH5_DEBRIEF: DialogueLine[] = [
   },
   {
     speaker: 'me',
-    expr: 'smirk',
+    expr: 'arcade_proud',
     text: 'Behold: the Legendary Knockoff Nerf Gun.'
   },
   {
     speaker: 'gf',
-    expr: 'happy',
+    expr: 'arcade_excited',
     text: "Honestly? Still one of the best trophies I've ever won."
   },
   {
     speaker: 'me',
-    expr: 'happy',
+    expr: 'arcade_happy',
     text: 'Better than winning carrom?'
   },
   {
     speaker: 'gf',
-    expr: 'smirk',
+    expr: 'arcade_amused',
     text: "Let's not get crazy. Happy first date, Water-Type."
   },
   {

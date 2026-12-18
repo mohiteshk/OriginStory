@@ -18,7 +18,11 @@ export function getIdleFrame(dir: WalkDir): number {
   return DIR_ROW[dir] * 3 + 1;
 }
 
-export function registerCharacterWalkAnimations(scene: Phaser.Scene, sheetKey: string): void {
+export function registerCharacterWalkAnimations(
+  scene: Phaser.Scene,
+  sheetKey: string,
+  animPrefix: string = sheetKey
+): void {
   if (!scene.textures.exists(sheetKey)) return;
   const tex = scene.textures.get(sheetKey);
   const frameTotal = tex.frameTotal;
@@ -26,7 +30,7 @@ export function registerCharacterWalkAnimations(scene: Phaser.Scene, sheetKey: s
 
   (['down', 'left', 'right', 'up'] as WalkDir[]).forEach((dir) => {
     const row = DIR_ROW[dir];
-    const animKey = `${sheetKey}_${dir}`;
+    const animKey = `${animPrefix}_${dir}`;
     if (!scene.anims.exists(animKey)) {
       const indices =
         colsPerRow === 3
@@ -40,7 +44,7 @@ export function registerCharacterWalkAnimations(scene: Phaser.Scene, sheetKey: s
       });
     }
 
-    const idleKey = `${sheetKey}_idle_${dir}`;
+    const idleKey = `${animPrefix}_idle_${dir}`;
     if (!scene.anims.exists(idleKey)) {
       const idleFrame = colsPerRow === 3 ? row * 3 + 1 : row * 4 + 0;
       scene.anims.create({

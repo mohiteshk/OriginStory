@@ -237,6 +237,7 @@ export class DialogueSystem {
       if (
         expr === 'terrified' ||
         expr === 'nervous' ||
+        expr === 'arcade_nervous' ||
         expr === 'scared' ||
         expr === 'max_panic' ||
         expr === 'absolute_terror'
@@ -411,6 +412,7 @@ export class DialogueSystem {
       expr === 'max_panic' ||
       expr === 'scared' ||
       expr === 'nervous' ||
+      expr === 'arcade_nervous' ||
       expr === 'mildly_nervous'
     ) {
       this.portraitTween = this.scene.tweens.add({

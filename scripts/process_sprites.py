@@ -306,8 +306,12 @@ def detect_portrait_quadrants(rgb: np.ndarray) -> list[tuple[int, int, int, int]
     ]
 
 
-def clean_br_portrait_watermark(rgba: np.ndarray, preserve_sleeve: bool) -> np.ndarray:
-    """Remove Gemini sparkle watermark from bottom-right portrait quadrant cleanly."""
+def clean_br_portrait_watermark(
+    rgba: np.ndarray,
+    preserve_sleeve: bool,
+    wm_center_in_quad: tuple[float, float] | None = None,
+) -> np.ndarray:
+    """Remove Gemini sparkle watermark from bottom-right portrait quadrant cleanly without punching holes in cloth."""
     out = rgba.copy()
     qh, qw = out.shape[:2]
     y0, x0 = max(0, qh - 175), max(0, qw - 175)
@@ -322,59 +326,63 @@ def clean_br_portrait_watermark(rgba: np.ndarray, preserve_sleeve: bool) -> np.n
     b = rgb[:, :, 2].astype(np.int16)
     max_rb = np.maximum(r, b)
 
-    # Low-saturation gray-white sparkle pixels OR pale-green sparkle fringe
-    is_sparkle = (alpha > 0) & (
-        ((s < 65) & (v > 115))
-        | ((g - max_rb > 20) & (r > 85) & (b > 85))
-    )
-
-    # Restrict sparkle check to the bottom-right watermark area so light shirt highlights elsewhere aren't touched
     ph, pw = patch.shape[:2]
     yy, xx = np.mgrid[0:ph, 0:pw]
-    in_wm_corner = (xx >= pw - 145) & (yy >= ph - 145)
-    is_sparkle &= in_wm_corner
+
+    if wm_center_in_quad is not None:
+        cx = wm_center_in_quad[0] - x0
+        cy = wm_center_in_quad[1] - y0
+        dist_astroid = (np.abs((xx - cx) / 58.0) ** 0.65) + (np.abs((yy - cy) / 58.0) ** 0.65)
+        in_star = dist_astroid <= 1.0
+    else:
+        in_star = (xx >= pw - 145) & (yy >= ph - 145)
+
+    # Pale/desaturated or lifted sparkle pixels inside the watermark star
+    is_sparkle = (alpha > 0) & in_star & (
+        ((s < 130) & (v > 105))
+        | ((g - max_rb > 20) & (r > 85) & (b > 85))
+    )
 
     if not preserve_sleeve:
         alpha[is_sparkle] = 0
         out[y0:, x0:, 3] = alpha
         return out
 
-    dark_sleeve = (alpha > 0) & (~is_sparkle) & (v < 115)
+    cloth_fg = (alpha > 0) & (~is_sparkle)
     kernel_dil = np.ones((45, 45), np.uint8)
-    sleeve_influence = cv2.dilate(dark_sleeve.astype(np.uint8), kernel_dil, iterations=1) > 0
+    sleeve_influence = cv2.dilate(cloth_fg.astype(np.uint8), kernel_dil, iterations=1) > 0
 
     ys_sp, xs_sp = np.where(is_sparkle)
     if len(ys_sp) == 0:
         return out
 
-    non_sparkle_opaque = (alpha > 0) & (~is_sparkle)
     inpaint_mask = np.zeros((ph, pw), dtype=np.uint8)
     clean_a = alpha.copy()
 
     for py, px in zip(ys_sp, xs_sp):
         wy1, wy2 = max(0, py - 55), min(ph, py + 56)
         wx1, wx2 = max(0, px - 55), min(pw, px + 56)
-        win_sleeve = dark_sleeve[wy1:wy2, wx1:wx2]
-        left_fg = non_sparkle_opaque[py, max(0, px - 60) : px].any()
-        up_fg = non_sparkle_opaque[max(0, py - 60) : py, px].any()
-        down_fg = non_sparkle_opaque[py + 1 : min(ph, py + 60), px].any()
-        right_fg = non_sparkle_opaque[py, px + 1 : min(pw, px + 60)].any()
+        win_cloth = cloth_fg[wy1:wy2, wx1:wx2]
+        left_fg = cloth_fg[py, max(0, px - 60) : px].any()
+        up_fg = cloth_fg[max(0, py - 60) : py, px].any()
+        down_fg = cloth_fg[py + 1 : min(ph, py + 60), px].any()
+        right_fg = cloth_fg[py, px + 1 : min(pw, px + 60)].any()
 
         sides = int(left_fg) + int(up_fg) + int(down_fg) + int(right_fg)
-        if sides >= 2 and win_sleeve.sum() >= 15 and sleeve_influence[py, px]:
+        if sides >= 2 and win_cloth.sum() >= 15 and sleeve_influence[py, px]:
             inpaint_mask[py, px] = 255
             clean_a[py, px] = 255
         else:
             clean_a[py, px] = 0
 
-    # Fill any tiny enclosed transparent holes inside the BR sleeve corner
+    # Fill any tiny enclosed transparent holes inside the BR clothing corner
     bg_mask = (clean_a == 0).astype(np.uint8)
     num_bg, labels_bg = cv2.connectedComponents(bg_mask)
     outer_labels = set(labels_bg[0, :].tolist()) | set(labels_bg[:, -1].tolist())
     for lbl in range(1, num_bg):
         if lbl not in outer_labels:
             hole_pts = np.where(labels_bg == lbl)
-            if len(hole_pts[0]) > 0 and dark_sleeve.any():
+            if len(hole_pts[0]) > 0 and cloth_fg.any():
                 inpaint_mask[hole_pts] = 255
                 clean_a[hole_pts] = 255
 
@@ -408,6 +416,7 @@ def process_portrait_sheet(
 ) -> None:
     """Split 2x2 portrait sheet, align shoulders & head scale, and export 128x128 PNGs."""
     raw = np.array(Image.open(src_path).convert("RGBA"))
+    raw_h, raw_w = raw.shape[:2]
     boxes = detect_portrait_quadrants(raw[:, :, :3])
 
     quads: list[np.ndarray] = []
@@ -415,7 +424,13 @@ def process_portrait_sheet(
         q = raw[y1:y2, x1:x2].copy()
         q = chroma_key_and_despill(q, preserve_pale_fx=preserve_pale_fx)
         if idx == 3:
-            q = clean_br_portrait_watermark(q, preserve_sleeve=preserve_sleeve_watermark)
+            wm_cx = (raw_w - 112.5) - x1
+            wm_cy = (raw_h - 112.5) - y1
+            q = clean_br_portrait_watermark(
+                q,
+                preserve_sleeve=preserve_sleeve_watermark,
+                wm_center_in_quad=(wm_cx, wm_cy),
+            )
         quads.append(q)
 
     min_h = min(q.shape[0] for q in quads)
@@ -628,6 +643,8 @@ def build_verification_previews(
     me_sheet: np.ndarray,
     gf_sheet: np.ndarray,
     me_shirtless_sheet: np.ndarray,
+    me_arcade_sheet: np.ndarray,
+    gf_arcade_sheet: np.ndarray,
     me_jump_sheet: np.ndarray,
 ) -> None:
     """Create preview_sprites.png (with baselines & centers) plus walk & jump cycle GIFs."""
@@ -642,17 +659,19 @@ def build_verification_previews(
     jump_w = 4 * jcw
     jump_h = 2 * jch
 
-    total_w = pad * 2 + sheet_w * 3 + gap * 2
+    walk_entries = [
+        ("me_walk (144x256)", me_sheet),
+        ("gf_walk (144x256)", gf_sheet),
+        ("me_walk_shirtless (144x256)", me_shirtless_sheet),
+        ("me_walk_arcade (144x256)", me_arcade_sheet),
+        ("gf_walk_arcade (144x256)", gf_arcade_sheet),
+    ]
+    total_w = pad * 2 + sheet_w * len(walk_entries) + gap * (len(walk_entries) - 1)
     total_h = pad * 3 + sheet_h + jump_h + 48
 
     preview = Image.new("RGBA", (total_w, total_h), (26, 26, 46, 255))
     draw = ImageDraw.Draw(preview)
 
-    walk_entries = [
-        ("me_walk (144x256)", me_sheet),
-        ("gf_walk (144x256)", gf_sheet),
-        ("me_walk_shirtless (144x256)", me_shirtless_sheet),
-    ]
     for idx, (label, arr) in enumerate(walk_entries):
         ox = pad + idx * (sheet_w + gap)
         oy = pad + 20
@@ -703,6 +722,8 @@ def build_verification_previews(
         ("me_walk_preview.gif", me_sheet),
         ("gf_walk_preview.gif", gf_sheet),
         ("me_walk_shirtless_preview.gif", me_shirtless_sheet),
+        ("me_walk_arcade_preview.gif", me_arcade_sheet),
+        ("gf_walk_arcade_preview.gif", gf_arcade_sheet),
     ]:
         frames: list[Image.Image] = []
         for col in seq:
@@ -738,6 +759,16 @@ def main() -> None:
         OUT_SPRITES_DIR / "me_walk_shirtless.png",
         "me_walk_shirtless",
     )
+    me_arcade_sheet = process_walk_sheet(
+        RAW_DIR / "me_walk_ch5_arcade.png",
+        OUT_SPRITES_DIR / "me_walk_arcade.png",
+        "me_walk_arcade",
+    )
+    gf_arcade_sheet = process_walk_sheet(
+        RAW_DIR / "gf_walk_ch5_arcade.png",
+        OUT_SPRITES_DIR / "gf_walk_arcade.png",
+        "gf_walk_arcade",
+    )
     me_jump_sheet = process_jump_sheet(RAW_DIR / "me_jump.png", OUT_SPRITES_DIR / "me_jump.png")
 
     process_portrait_sheet(
@@ -768,13 +799,30 @@ def main() -> None:
         preserve_sleeve_watermark=True,
         preserve_pale_fx=True,
     )
+    process_portrait_sheet(
+        RAW_DIR / "gf_portraits_ch5_arcade.png",
+        ["gf_arcade_happy", "gf_arcade_smirk", "gf_arcade_excited", "gf_arcade_amused"],
+        preserve_sleeve_watermark=True,
+    )
+    process_portrait_sheet(
+        RAW_DIR / "me_portraits_ch5_arcade.png",
+        ["me_arcade_happy", "me_arcade_smirk", "me_arcade_nervous", "me_arcade_proud"],
+        preserve_sleeve_watermark=True,
+    )
 
     process_raft_and_fx_sheet()
     process_carrom_pieces()
     process_gokarna_bus()
     process_backgrounds()
 
-    build_verification_previews(me_sheet, gf_sheet, me_shirtless_sheet, me_jump_sheet)
+    build_verification_previews(
+        me_sheet,
+        gf_sheet,
+        me_shirtless_sheet,
+        me_arcade_sheet,
+        gf_arcade_sheet,
+        me_jump_sheet,
+    )
     print("All sprites, portraits, props, and backgrounds processed cleanly!")
 
 
