@@ -11,7 +11,17 @@ export type PortraitExpr =
   | 'nervous'
   | 'dizzy'
   | 'terrified'
-  | 'squint';
+  | 'squint'
+  | 'uneasy'
+  | 'scared'
+  | 'max_panic'
+  | 'drenched'
+  | 'tipsy'
+  | 'drunk_mid'
+  | 'drunk_max'
+  | 'carrom_focused'
+  | 'beach_flex'
+  | 'waterfall_wet';
 
 const ME_EXPR_FALLBACK: Record<string, string> = {
   happy: 'me_happy',
@@ -22,7 +32,11 @@ const ME_EXPR_FALLBACK: Record<string, string> = {
   terrified: 'me_nervous',
   squint: 'me_nervous',
   dizzy: 'me_dizzy',
-  blush: 'me_dizzy'
+  blush: 'me_dizzy',
+  drunk_mid: 'me_drunk_mid',
+  drunk_max: 'me_drunk_max',
+  beach_flex: 'me_beach_flex',
+  waterfall_wet: 'me_waterfall_wet'
 };
 
 const GF_EXPR_FALLBACK: Record<string, string> = {
@@ -31,11 +45,19 @@ const GF_EXPR_FALLBACK: Record<string, string> = {
   smirk: 'gf_smirk',
   cool: 'gf_smirk',
   terrified: 'gf_terrified',
-  absolute_terror: 'gf_terrified',
-  nervous: 'gf_terrified',
-  mildly_nervous: 'gf_squint',
+  absolute_terror: 'gf_max_panic',
+  uneasy: 'gf_uneasy',
+  scared: 'gf_scared',
+  max_panic: 'gf_max_panic',
+  drenched: 'gf_drenched',
+  tipsy: 'gf_tipsy',
+  drunk_mid: 'gf_drunk_mid',
+  drunk_max: 'gf_drunk_max',
+  carrom_focused: 'gf_carrom_focused',
+  nervous: 'gf_scared',
+  mildly_nervous: 'gf_uneasy',
   squint: 'gf_squint',
-  dizzy: 'gf_happy'
+  dizzy: 'gf_tipsy'
 };
 
 export function resolveSpeakerName(speaker: string): string {

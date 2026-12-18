@@ -4,6 +4,8 @@ export type WalkDir = 'down' | 'left' | 'right' | 'up';
 
 export const WALK_FRAME_WIDTH = 48;
 export const WALK_FRAME_HEIGHT = 64;
+export const JUMP_FRAME_WIDTH = 64;
+export const JUMP_FRAME_HEIGHT = 64;
 
 const DIR_ROW: Record<WalkDir, number> = {
   down: 0,
@@ -71,4 +73,36 @@ export function updateCharacterWalkState(
   }
   sprite.anims.play(`${sheetKey}_${nextDir}`, true);
   return nextDir;
+}
+
+export function registerJumpAnimations(scene: Phaser.Scene, sheetKey = 'me_jump'): void {
+  if (!scene.textures.exists(sheetKey)) return;
+  if (!scene.anims.exists('me_jump_dive')) {
+    scene.anims.create({
+      key: 'me_jump_dive',
+      frames: [
+        { key: sheetKey, frame: 1 },
+        { key: sheetKey, frame: 2 },
+        { key: sheetKey, frame: 5 },
+        { key: sheetKey, frame: 6 },
+        { key: sheetKey, frame: 7 }
+      ],
+      frameRate: 8,
+      repeat: 0
+    });
+  }
+  if (!scene.anims.exists('me_jump_cannonball')) {
+    scene.anims.create({
+      key: 'me_jump_cannonball',
+      frames: [
+        { key: sheetKey, frame: 0 },
+        { key: sheetKey, frame: 1 },
+        { key: sheetKey, frame: 2 },
+        { key: sheetKey, frame: 3 },
+        { key: sheetKey, frame: 7 }
+      ],
+      frameRate: 8,
+      repeat: 0
+    });
+  }
 }

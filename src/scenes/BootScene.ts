@@ -2,7 +2,10 @@ import Phaser from 'phaser';
 import dropinAssets from 'virtual:dropin-assets';
 import { generateAllProceduralAssets } from '../textures/ProceduralAssets';
 import {
+  JUMP_FRAME_HEIGHT,
+  JUMP_FRAME_WIDTH,
   registerCharacterWalkAnimations,
+  registerJumpAnimations,
   WALK_FRAME_HEIGHT,
   WALK_FRAME_WIDTH
 } from '../textures/CharacterAnimations';
@@ -51,12 +54,33 @@ export class BootScene extends Phaser.Scene {
         continue;
       }
 
-      const spriteMatch = assetPath.match(/\/assets\/sprites\/(me_walk|gf_walk)\.(png|webp)$/i);
+      const spriteMatch = assetPath.match(/\/assets\/sprites\/(me_walk|gf_walk|me_walk_shirtless)\.(png|webp)$/i);
       if (spriteMatch) {
         this.load.spritesheet(spriteMatch[1], assetPath, {
           frameWidth: WALK_FRAME_WIDTH,
           frameHeight: WALK_FRAME_HEIGHT
         });
+        continue;
+      }
+
+      const jumpMatch = assetPath.match(/\/assets\/sprites\/(me_jump)\.(png|webp)$/i);
+      if (jumpMatch) {
+        this.load.spritesheet(jumpMatch[1], assetPath, {
+          frameWidth: JUMP_FRAME_WIDTH,
+          frameHeight: JUMP_FRAME_HEIGHT
+        });
+        continue;
+      }
+
+      const propMatch = assetPath.match(/\/assets\/props\/([^/]+)\.(png|jpe?g|webp)$/i);
+      if (propMatch) {
+        this.load.image(propMatch[1], assetPath);
+        continue;
+      }
+
+      const bgMatch = assetPath.match(/\/assets\/bg\/([^/]+)\.(png|jpe?g|webp)$/i);
+      if (bgMatch) {
+        this.load.image(bgMatch[1], assetPath);
       }
     }
 
@@ -67,9 +91,11 @@ export class BootScene extends Phaser.Scene {
     // Fill in procedural pixel art for every texture not supplied in /public/assets/
     generateAllProceduralAssets(this);
 
-    // Register 4-direction Stardew-style walk + idle animations
+    // Register 4-direction Stardew-style walk + idle animations & jump animations
     registerCharacterWalkAnimations(this, 'me_walk');
     registerCharacterWalkAnimations(this, 'gf_walk');
+    registerCharacterWalkAnimations(this, 'me_walk_shirtless');
+    registerJumpAnimations(this, 'me_jump');
 
     this.scene.start('ScrapbookMenuScene');
   }

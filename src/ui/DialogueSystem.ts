@@ -234,7 +234,13 @@ export class DialogueSystem {
       this.banterSpeaker.setPosition(-96, -14);
       this.banterBody.setPosition(-96, -4).setWordWrapWidth(238);
       const expr = line.expr ?? 'happy';
-      if (expr === 'terrified' || expr === 'nervous') {
+      if (
+        expr === 'terrified' ||
+        expr === 'nervous' ||
+        expr === 'scared' ||
+        expr === 'max_panic' ||
+        expr === 'absolute_terror'
+      ) {
         this.banterMotionTween = this.scene.tweens.add({
           targets: this.banterPortrait,
           x: -122.5,
@@ -243,7 +249,7 @@ export class DialogueSystem {
           yoyo: true,
           repeat: -1
         });
-      } else if (expr === 'dizzy') {
+      } else if (expr === 'dizzy' || expr === 'tipsy' || expr === 'drunk_mid' || expr === 'drunk_max') {
         this.banterMotionTween = this.scene.tweens.add({
           targets: this.banterPortrait,
           angle: { from: -4, to: 4 },
@@ -399,7 +405,14 @@ export class DialogueSystem {
   }
 
   private applyPortraitMotion(baseX: number, baseY: number, expr?: Expression): void {
-    if (expr === 'terrified' || expr === 'absolute_terror' || expr === 'nervous' || expr === 'mildly_nervous') {
+    if (
+      expr === 'terrified' ||
+      expr === 'absolute_terror' ||
+      expr === 'max_panic' ||
+      expr === 'scared' ||
+      expr === 'nervous' ||
+      expr === 'mildly_nervous'
+    ) {
       this.portraitTween = this.scene.tweens.add({
         targets: this.portraitImg,
         x: baseX + 2,
@@ -408,7 +421,13 @@ export class DialogueSystem {
         yoyo: true,
         repeat: -1
       });
-    } else if (expr === 'dizzy' || expr === 'blush') {
+    } else if (
+      expr === 'dizzy' ||
+      expr === 'blush' ||
+      expr === 'tipsy' ||
+      expr === 'drunk_mid' ||
+      expr === 'drunk_max'
+    ) {
       this.portraitImg.setPosition(baseX - 1.5, baseY);
       this.portraitTween = this.scene.tweens.add({
         targets: this.portraitImg,

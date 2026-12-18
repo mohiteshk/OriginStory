@@ -1,4 +1,4 @@
-"""Process AI-generated sprite sheets into clean, drift-free game assets."""
+"""Process AI-generated sprite sheets, portraits, props, and backgrounds into clean game assets."""
 
 from __future__ import annotations
 
@@ -11,16 +11,22 @@ ROOT = Path(__file__).resolve().parent.parent
 RAW_DIR = ROOT / "raw_assets"
 OUT_SPRITES_DIR = ROOT / "public" / "assets" / "sprites"
 OUT_PORTRAITS_DIR = ROOT / "public" / "assets" / "portraits"
+OUT_PROPS_DIR = ROOT / "public" / "assets" / "props"
+OUT_BG_DIR = ROOT / "public" / "assets" / "bg"
 SCRIPTS_DIR = ROOT / "scripts"
 
 CELL_W = 48
 CELL_H = 64
-BOTTOM_MARGIN = 2  # Feet bottom-most opaque pixel sits at y = CELL_H - 1 - BOTTOM_MARGIN (or bottom edge at CELL_H - 2)
+BOTTOM_MARGIN = 2
 TARGET_IDLE_H = 56
 PORTRAIT_SIZE = 128
 
+JUMP_CELL_W = 64
+JUMP_CELL_H = 64
+JUMP_BOTTOM_MARGIN = 2
 
-def chroma_key_and_despill(rgba: np.ndarray) -> np.ndarray:
+
+def chroma_key_and_despill(rgba: np.ndarray, preserve_pale_fx: bool = False) -> np.ndarray:
     """Remove green screen background, harden alpha, and despill border pixels."""
     rgb = rgba[:, :, :3]
     hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
@@ -32,16 +38,23 @@ def chroma_key_and_despill(rgba: np.ndarray) -> np.ndarray:
     max_rb = np.maximum(r, b)
     green_excess = g - max_rb
 
-    # Bright/medium green screen + anti-aliased green fringe around dark outlines
-    is_green_bg = (
-        ((h >= 34) & (h <= 92) & (s >= 55) & (v >= 65) & (green_excess >= 20))
-        | ((h >= 34) & (h <= 92) & (green_excess >= 28))
-        | (green_excess >= 42)
-    )
+    if preserve_pale_fx:
+        # Strict #00FF00 background match so translucent spirit puffs, sweat drops, and spirals survive intact
+        pure_green = (h >= 44) & (h <= 76) & (s >= 195) & (v >= 180) & (green_excess >= 130)
+        kernel3 = np.ones((3, 3), np.uint8)
+        near_bg = cv2.dilate(pure_green.astype(np.uint8), kernel3, iterations=1) > 0
+        fringe = near_bg & (h >= 38) & (h <= 85) & (s >= 135) & (v >= 120) & (green_excess >= 65)
+        is_green_bg = pure_green | fringe
+    else:
+        # Bright/medium green screen + anti-aliased green fringe around dark outlines
+        is_green_bg = (
+            ((h >= 34) & (h <= 92) & (s >= 55) & (v >= 65) & (green_excess >= 20))
+            | ((h >= 34) & (h <= 92) & (green_excess >= 28))
+            | (green_excess >= 42)
+        )
 
     alpha = rgba[:, :, 3].copy()
     alpha[is_green_bg] = 0
-    # Harden alpha cleanly (no blurry semi-transparent ghosts)
     alpha = np.where(alpha >= 128, 255, 0).astype(np.uint8)
 
     # Identify opaque pixels bordering transparency (1px and 2px border) for green despill
@@ -51,27 +64,22 @@ def chroma_key_and_despill(rgba: np.ndarray) -> np.ndarray:
     border = opaque & (~eroded)
 
     out_rgb = rgb.copy()
-    # Clamp G = min(G, max(R, B) + 8) on border pixels where G exceeds R and B
     despill_mask = border & (g > max_rb + 8)
     out_rgb[despill_mask, 1] = np.clip(max_rb[despill_mask] + 8, 0, 255).astype(np.uint8)
 
-    # Also subtly tame milder green cast on outer 2px border
     mild_mask = border & (h >= 34) & (h <= 92) & (g > max_rb + 2)
     out_rgb[mild_mask, 1] = np.clip(max_rb[mild_mask], 0, 255).astype(np.uint8)
 
-    result = np.dstack([out_rgb, alpha])
-    return result
+    return np.dstack([out_rgb, alpha])
 
 
-def strip_walk_watermark(rgba: np.ndarray) -> np.ndarray:
-    """Strip Gemini sparkle watermark in bottom-right corner without touching character sneakers."""
+def strip_corner_sparkle_rgba(rgba: np.ndarray, patch_size: int = 220) -> np.ndarray:
+    """Strip Gemini sparkle watermark in bottom-right corner on transparent/green-keyed RGBA sheets."""
     out = rgba.copy()
     h, w = out.shape[:2]
-    # Inspect bottom-right corner patch (below/right of the bottom-right sprite)
-    y0, x0 = max(0, h - 220), max(0, w - 220)
+    y0, x0 = max(0, h - patch_size), max(0, w - patch_size)
     patch_rgb = out[y0:, x0:, :3]
     patch_hsv = cv2.cvtColor(patch_rgb, cv2.COLOR_RGB2HSV)
-    # Pale-green or gray-white sparkle pixels in the corner
     r = patch_rgb[:, :, 0].astype(np.int16)
     g = patch_rgb[:, :, 1].astype(np.int16)
     b = patch_rgb[:, :, 2].astype(np.int16)
@@ -82,22 +90,20 @@ def strip_walk_watermark(rgba: np.ndarray) -> np.ndarray:
         & (b > 90)
         & (np.abs(r - b) < 35)
     )
-    # Remove only components in the far bottom-right corner (x > x0 + 130, y > y0 + 120)
-    # or pale-green components disconnected from the sprite
     mask = (out[y0:, x0:, 3] > 0) | sparkle_like
     num, labels, stats, centroids = cv2.connectedComponentsWithStats(mask.astype(np.uint8))
+    min_c = patch_size * 0.50
     for i in range(1, num):
         cx, cy = centroids[i]
-        bx, by, bw, bh, area = stats[i]
-        # Watermark sparkle sits in bottom-right corner (cx > 120, cy > 120 inside 220x220 patch)
-        if cx > 120 and cy > 110 and area < 6000:
+        area = stats[i, cv2.CC_STAT_AREA]
+        if cx > min_c and cy > min_c and area < 8000:
             comp_mask = labels == i
             out[y0:, x0:, 3][comp_mask] = 0
     return out
 
 
-def isolate_main_blob(alpha_cell: np.ndarray) -> np.ndarray:
-    """Keep the primary sprite blob in a cell and discard stray specks/watermark."""
+def isolate_main_blob(alpha_cell: np.ndarray, pad: int = 16) -> np.ndarray:
+    """Keep the primary sprite blob in a cell and nearby parts; discard distant specks/watermark."""
     fg = (alpha_cell > 0).astype(np.uint8)
     num, labels, stats, _ = cv2.connectedComponentsWithStats(fg)
     if num <= 1:
@@ -107,8 +113,6 @@ def isolate_main_blob(alpha_cell: np.ndarray) -> np.ndarray:
     bx, by, bw, bh, _ = stats[best_idx]
     keep = labels == best_idx
 
-    # Keep small legitimate sub-parts (e.g. detached pixel on edge) only if very close to main bbox
-    pad = 16
     for i in range(1, num):
         if i == best_idx:
             continue
@@ -124,13 +128,12 @@ def process_walk_sheet(src_path: Path, dst_path: Path, label: str) -> np.ndarray
     """Extract, align (feet baseline + upper-55% torso COM), and pack 4x3 walk sheet to 144x256."""
     raw = np.array(Image.open(src_path).convert("RGBA"))
     clean = chroma_key_and_despill(raw)
-    clean = strip_walk_watermark(clean)
+    clean = strip_corner_sparkle_rgba(clean)
 
     img_h, img_w = clean.shape[:2]
     raw_cell_w = img_w // 3
     raw_cell_h = img_h // 4
 
-    # First pass: isolate all 12 blobs cleanly and measure heights
     blobs: list[list[np.ndarray]] = []
     heights = np.zeros((4, 3), dtype=np.float64)
 
@@ -154,31 +157,27 @@ def process_walk_sheet(src_path: Path, dst_path: Path, label: str) -> np.ndarray
     base_scale = TARGET_IDLE_H / h_idle
 
     sheet = np.zeros((4 * CELL_H, 3 * CELL_W, 4), dtype=np.uint8)
-    baseline_y = CELL_H - BOTTOM_MARGIN  # exclusive bottom Y (bottom-most opaque pixel at baseline_y - 1)
+    baseline_y = CELL_H - BOTTOM_MARGIN
 
     for r in range(4):
         for c in range(3):
             blob = blobs[r][c]
             bh, bw = blob.shape[:2]
             rel_diff = abs(bh - h_idle) / h_idle
-            # Enforce height consistency if frame drifted > 4% vs front idle
             frame_scale = (TARGET_IDLE_H / bh) if rel_diff > 0.04 else base_scale
 
             new_h = max(1, int(round(bh * frame_scale)))
             new_w = max(1, int(round(bw * frame_scale)))
 
-            # Nearest-neighbor preserves crisp 1px dark pixel-art outlines
             resized_rgb = cv2.resize(blob[:, :, :3], (new_w, new_h), interpolation=cv2.INTER_NEAREST)
             resized_a = cv2.resize(blob[:, :, 3], (new_w, new_h), interpolation=cv2.INTER_NEAREST)
             resized_a = np.where(resized_a >= 128, 255, 0).astype(np.uint8)
             resized = np.dstack([resized_rgb, resized_a])
 
-            # Trim tightly after resize
             ys, xs = np.where(resized[:, :, 3] > 0)
             resized = resized[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1]
             rh, rw = resized.shape[:2]
 
-            # Safety clamp if wider than CELL_W (should not happen at this scale)
             if rw > CELL_W:
                 fit = CELL_W / rw
                 rw = CELL_W
@@ -186,7 +185,6 @@ def process_walk_sheet(src_path: Path, dst_path: Path, label: str) -> np.ndarray
                 resized = cv2.resize(resized, (rw, rh), interpolation=cv2.INTER_NEAREST)
                 resized[:, :, 3] = np.where(resized[:, :, 3] >= 128, 255, 0).astype(np.uint8)
 
-            # Upper 55% of opaque pixels (head + hair + shoulders) horizontal center of mass
             oys, oxs = np.where(resized[:, :, 3] > 0)
             y_cutoff = oys.min() + 0.55 * (oys.max() - oys.min() + 1)
             upper_xs = oxs[oys <= y_cutoff]
@@ -196,7 +194,6 @@ def process_walk_sheet(src_path: Path, dst_path: Path, label: str) -> np.ndarray
             paste_x = max(0, min(CELL_W - rw, paste_x))
             paste_y = baseline_y - rh
             if paste_y < 0:
-                # Clip only if somehow taller than baseline_y
                 resized = resized[-paste_y:, :]
                 rh = resized.shape[0]
                 paste_y = 0
@@ -208,6 +205,75 @@ def process_walk_sheet(src_path: Path, dst_path: Path, label: str) -> np.ndarray
     dst_path.parent.mkdir(parents=True, exist_ok=True)
     Image.fromarray(sheet, mode="RGBA").save(dst_path)
     print(f"[walk] {label}: saved {dst_path.relative_to(ROOT)} ({sheet.shape[1]}x{sheet.shape[0]}), idle_raw_h={int(h_idle)}")
+    return sheet
+
+
+def process_jump_sheet(src_path: Path, dst_path: Path) -> np.ndarray:
+    """Process 4x2 side-view jump animation into 256x128 (64x64 cells) with uniform scale & no limb cropping."""
+    raw = np.array(Image.open(src_path).convert("RGBA"))
+    clean = chroma_key_and_despill(raw, preserve_pale_fx=False)
+    clean = strip_corner_sparkle_rgba(clean, patch_size=260)
+
+    img_h, img_w = clean.shape[:2]
+    raw_cell_w = img_w // 4
+    raw_cell_h = img_h // 2
+
+    blobs: list[np.ndarray] = []
+    max_raw_w = 1
+    max_raw_h = 1
+
+    for r in range(2):
+        for c in range(4):
+            y1, y2 = r * raw_cell_h, (r + 1) * raw_cell_h
+            x1, x2 = c * raw_cell_w, (c + 1) * raw_cell_w
+            cell = clean[y1:y2, x1:x2].copy()
+            # Also strip any pale-green faint sparkle in bottom-right cell corner
+            if r == 1 and c == 3:
+                cell = strip_corner_sparkle_rgba(cell, patch_size=220)
+            keep_mask = isolate_main_blob(cell[:, :, 3], pad=24)
+            cell[~keep_mask, 3] = 0
+            ys, xs = np.where(cell[:, :, 3] > 0)
+            if len(ys) == 0:
+                raise RuntimeError(f"Empty jump frame ({r}, {c}) in {src_path}")
+            cropped = cell[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1]
+            blobs.append(cropped)
+            max_raw_h = max(max_raw_h, cropped.shape[0])
+            max_raw_w = max(max_raw_w, cropped.shape[1])
+
+    # Single uniform scale so the tallest/widest extended pose fits cleanly inside 64x64 with margin
+    usable_w = JUMP_CELL_W - 4
+    usable_h = JUMP_CELL_H - JUMP_BOTTOM_MARGIN - 2
+    uniform_scale = min(usable_w / max_raw_w, usable_h / max_raw_h)
+
+    sheet = np.zeros((2 * JUMP_CELL_H, 4 * JUMP_CELL_W, 4), dtype=np.uint8)
+    baseline_y = JUMP_CELL_H - JUMP_BOTTOM_MARGIN
+
+    for idx, blob in enumerate(blobs):
+        r = idx // 4
+        c = idx % 4
+        bh, bw = blob.shape[:2]
+        new_w = max(1, int(round(bw * uniform_scale)))
+        new_h = max(1, int(round(bh * uniform_scale)))
+
+        resized_rgb = cv2.resize(blob[:, :, :3], (new_w, new_h), interpolation=cv2.INTER_NEAREST)
+        resized_a = cv2.resize(blob[:, :, 3], (new_w, new_h), interpolation=cv2.INTER_NEAREST)
+        resized_a = np.where(resized_a >= 128, 255, 0).astype(np.uint8)
+        resized = np.dstack([resized_rgb, resized_a])
+
+        ys, xs = np.where(resized[:, :, 3] > 0)
+        resized = resized[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1]
+        rh, rw = resized.shape[:2]
+
+        paste_x = max(0, (JUMP_CELL_W - rw) // 2)
+        paste_y = max(0, baseline_y - rh)
+
+        cy0 = r * JUMP_CELL_H + paste_y
+        cx0 = c * JUMP_CELL_W + paste_x
+        sheet[cy0 : cy0 + rh, cx0 : cx0 + rw] = resized
+
+    dst_path.parent.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(sheet, mode="RGBA").save(dst_path)
+    print(f"[jump] saved {dst_path.relative_to(ROOT)} ({sheet.shape[1]}x{sheet.shape[0]}), scale={uniform_scale:.4f}")
     return sheet
 
 
@@ -223,7 +289,7 @@ def detect_portrait_quadrants(rgb: np.ndarray) -> list[tuple[int, int, int, int]
         segs = [s for s in np.split(idx, splits) if len(s) > 100]
         if len(segs) != 2:
             raise RuntimeError(f"Expected 2 interior spans, found {len(segs)}")
-        inset = 2  # trim 2px inside border anti-aliasing
+        inset = 2
         return (int(segs[0][0]) + inset, int(segs[0][-1]) + 1 - inset), (
             int(segs[1][0]) + inset,
             int(segs[1][-1]) + 1 - inset,
@@ -232,7 +298,6 @@ def detect_portrait_quadrants(rgb: np.ndarray) -> list[tuple[int, int, int, int]
     top_span, bot_span = find_two_spans(green.mean(axis=1))
     left_span, right_span = find_two_spans(green.mean(axis=0))
 
-    # TL, TR, BL, BR
     return [
         (top_span[0], top_span[1], left_span[0], left_span[1]),
         (top_span[0], top_span[1], right_span[0], right_span[1]),
@@ -242,10 +307,10 @@ def detect_portrait_quadrants(rgb: np.ndarray) -> list[tuple[int, int, int, int]
 
 
 def clean_br_portrait_watermark(rgba: np.ndarray, preserve_sleeve: bool) -> np.ndarray:
-    """Remove Gemini sparkle watermark from bottom-right quadrant."""
+    """Remove Gemini sparkle watermark from bottom-right portrait quadrant cleanly."""
     out = rgba.copy()
     qh, qw = out.shape[:2]
-    y0, x0 = max(0, qh - 170), max(0, qw - 170)
+    y0, x0 = max(0, qh - 175), max(0, qw - 175)
     patch = out[y0:, x0:]
     rgb = patch[:, :, :3]
     alpha = patch[:, :, 3]
@@ -263,16 +328,18 @@ def clean_br_portrait_watermark(rgba: np.ndarray, preserve_sleeve: bool) -> np.n
         | ((g - max_rb > 20) & (r > 85) & (b > 85))
     )
 
+    # Restrict sparkle check to the bottom-right watermark area so light shirt highlights elsewhere aren't touched
+    ph, pw = patch.shape[:2]
+    yy, xx = np.mgrid[0:ph, 0:pw]
+    in_wm_corner = (xx >= pw - 145) & (yy >= ph - 145)
+    is_sparkle &= in_wm_corner
+
     if not preserve_sleeve:
-        # In me_dialogue_portrait.png the sparkle sits entirely on green bg outside the sleeve
-        # Keep only largest connected component or clear sparkle pixels in bottom-right 140x140
-        sub_y0, sub_x0 = max(0, patch.shape[0] - 140), max(0, patch.shape[1] - 140)
-        alpha[sub_y0:, sub_x0:][is_sparkle[sub_y0:, sub_x0:]] = 0
+        alpha[is_sparkle] = 0
         out[y0:, x0:, 3] = alpha
         return out
 
-    # For dialogue portraits: sparkle may touch/overlap dark sleeve!
-    dark_sleeve = (alpha > 0) & (~is_sparkle) & (v < 95)
+    dark_sleeve = (alpha > 0) & (~is_sparkle) & (v < 115)
     kernel_dil = np.ones((45, 45), np.uint8)
     sleeve_influence = cv2.dilate(dark_sleeve.astype(np.uint8), kernel_dil, iterations=1) > 0
 
@@ -281,22 +348,21 @@ def clean_br_portrait_watermark(rgba: np.ndarray, preserve_sleeve: bool) -> np.n
         return out
 
     non_sparkle_opaque = (alpha > 0) & (~is_sparkle)
-    clean_rgb = rgb.copy()
+    inpaint_mask = np.zeros((ph, pw), dtype=np.uint8)
     clean_a = alpha.copy()
 
     for py, px in zip(ys_sp, xs_sp):
-        wy1, wy2 = max(0, py - 55), min(patch.shape[0], py + 56)
-        wx1, wx2 = max(0, px - 55), min(patch.shape[1], px + 56)
+        wy1, wy2 = max(0, py - 55), min(ph, py + 56)
+        wx1, wx2 = max(0, px - 55), min(pw, px + 56)
         win_sleeve = dark_sleeve[wy1:wy2, wx1:wx2]
         left_fg = non_sparkle_opaque[py, max(0, px - 60) : px].any()
         up_fg = non_sparkle_opaque[max(0, py - 60) : py, px].any()
-        down_fg = non_sparkle_opaque[py + 1 : min(patch.shape[0], py + 60), px].any()
-        right_fg = non_sparkle_opaque[py, px + 1 : min(patch.shape[1], px + 60)].any()
+        down_fg = non_sparkle_opaque[py + 1 : min(ph, py + 60), px].any()
+        right_fg = non_sparkle_opaque[py, px + 1 : min(pw, px + 60)].any()
 
         sides = int(left_fg) + int(up_fg) + int(down_fg) + int(right_fg)
         if sides >= 2 and win_sleeve.sum() >= 15 and sleeve_influence[py, px]:
-            sleeve_pixels = rgb[wy1:wy2, wx1:wx2][win_sleeve]
-            clean_rgb[py, px] = np.median(sleeve_pixels, axis=0).astype(np.uint8)
+            inpaint_mask[py, px] = 255
             clean_a[py, px] = 255
         else:
             clean_a[py, px] = 0
@@ -309,15 +375,37 @@ def clean_br_portrait_watermark(rgba: np.ndarray, preserve_sleeve: bool) -> np.n
         if lbl not in outer_labels:
             hole_pts = np.where(labels_bg == lbl)
             if len(hole_pts[0]) > 0 and dark_sleeve.any():
-                clean_rgb[hole_pts] = np.median(rgb[dark_sleeve], axis=0).astype(np.uint8)
+                inpaint_mask[hole_pts] = 255
                 clean_a[hole_pts] = 255
+
+    clean_rgb = rgb.copy()
+    if inpaint_mask.any():
+        dil_mask = cv2.dilate(inpaint_mask, np.ones((5, 5), np.uint8), iterations=1)
+        inpainted = cv2.inpaint(cv2.cvtColor(clean_rgb, cv2.COLOR_RGB2BGR), dil_mask, 6, cv2.INPAINT_TELEA)
+        inpainted_rgb = cv2.cvtColor(inpainted, cv2.COLOR_BGR2RGB)
+        clean_rgb[inpaint_mask > 0] = inpainted_rgb[inpaint_mask > 0]
 
     out[y0:, x0:, :3] = clean_rgb
     out[y0:, x0:, 3] = clean_a
+
+    # Strip any remaining bright green fringe pixels on outer bottom-right edge after inpainting
+    br_patch = out[y0:, x0:]
+    br_hsv = cv2.cvtColor(br_patch[:, :, :3], cv2.COLOR_RGB2HSV)
+    r_b = br_patch[:, :, 0].astype(np.int16)
+    g_b = br_patch[:, :, 1].astype(np.int16)
+    b_b = br_patch[:, :, 2].astype(np.int16)
+    ge_b = g_b - np.maximum(r_b, b_b)
+    fringe_b = (br_patch[:, :, 3] > 0) & (br_hsv[:, :, 0] >= 36) & (br_hsv[:, :, 0] <= 88) & (ge_b > 28)
+    br_patch[fringe_b, 3] = 0
     return out
 
 
-def process_portrait_sheet(src_path: Path, names: list[str], preserve_sleeve_watermark: bool) -> None:
+def process_portrait_sheet(
+    src_path: Path,
+    names: list[str],
+    preserve_sleeve_watermark: bool,
+    preserve_pale_fx: bool = False,
+) -> None:
     """Split 2x2 portrait sheet, align shoulders & head scale, and export 128x128 PNGs."""
     raw = np.array(Image.open(src_path).convert("RGBA"))
     boxes = detect_portrait_quadrants(raw[:, :, :3])
@@ -325,13 +413,11 @@ def process_portrait_sheet(src_path: Path, names: list[str], preserve_sleeve_wat
     quads: list[np.ndarray] = []
     for idx, (y1, y2, x1, x2) in enumerate(boxes):
         q = raw[y1:y2, x1:x2].copy()
-        q = chroma_key_and_despill(q)
+        q = chroma_key_and_despill(q, preserve_pale_fx=preserve_pale_fx)
         if idx == 3:
             q = clean_br_portrait_watermark(q, preserve_sleeve=preserve_sleeve_watermark)
         quads.append(q)
 
-    # Normalize all 4 quadrants to identical crop bounds using union opaque bbox
-    # (preserves floating panic ticks in gf_terrified AND locks identical shoulder alignment & head scale!)
     min_h = min(q.shape[0] for q in quads)
     min_w = min(q.shape[1] for q in quads)
     quads = [q[:min_h, :min_w] for q in quads]
@@ -344,11 +430,9 @@ def process_portrait_sheet(src_path: Path, names: list[str], preserve_sleeve_wat
     y_top, y_bot = int(ys.min()), int(ys.max()) + 1
     x_left, x_right = int(xs.min()), int(xs.max()) + 1
 
-    # Anchor bottom-center: crop horizontally centered around union bbox center, bottom at y_bot
     crop_h = y_bot - max(0, y_top - 8)
     crop_w = x_right - x_left
     side = max(crop_h, crop_w)
-    # Use full quadrant width if character spans near edges, or padded square anchored to y_bot
     cx = (x_left + x_right) // 2
     sq_y1 = max(0, y_bot - side)
     sq_y2 = y_bot
@@ -357,7 +441,6 @@ def process_portrait_sheet(src_path: Path, names: list[str], preserve_sleeve_wat
 
     OUT_PORTRAITS_DIR.mkdir(parents=True, exist_ok=True)
     for name, q in zip(names, quads):
-        # Create square canvas of size `side` with transparent padding if sq_x1 < 0 or sq_x2 > min_w
         canvas = np.zeros((side, side, 4), dtype=np.uint8)
         src_x1 = max(0, sq_x1)
         src_x2 = min(min_w, sq_x2)
@@ -365,12 +448,11 @@ def process_portrait_sheet(src_path: Path, names: list[str], preserve_sleeve_wat
         src_y2 = min(min_h, sq_y2)
 
         dst_x1 = src_x1 - sq_x1
-        dst_y1 = side - (src_y2 - src_y1)  # Anchor bottom edge strictly to bottom of canvas
+        dst_y1 = side - (src_y2 - src_y1)
         canvas[dst_y1 : dst_y1 + (src_y2 - src_y1), dst_x1 : dst_x1 + (src_x2 - src_x1)] = q[
             src_y1:src_y2, src_x1:src_x2
         ]
 
-        # Downsample cleanly to 128x128 with crisp outline preservation
         out_rgb = cv2.resize(canvas[:, :, :3], (PORTRAIT_SIZE, PORTRAIT_SIZE), interpolation=cv2.INTER_NEAREST)
         out_a = cv2.resize(canvas[:, :, 3], (PORTRAIT_SIZE, PORTRAIT_SIZE), interpolation=cv2.INTER_NEAREST)
         out_a = np.where(out_a >= 128, 255, 0).astype(np.uint8)
@@ -381,8 +463,174 @@ def process_portrait_sheet(src_path: Path, names: list[str], preserve_sleeve_wat
         print(f"[portrait] saved {out_path.relative_to(ROOT)} ({PORTRAIT_SIZE}x{PORTRAIT_SIZE})")
 
 
-def build_verification_previews(me_sheet: np.ndarray, gf_sheet: np.ndarray) -> None:
-    """Create preview_sprites.png (with magenta baseline & cyan head-center) plus walk cycle GIFs."""
+def resize_rgba_crisp(rgba: np.ndarray, dst_w: int, dst_h: int) -> np.ndarray:
+    """Nearest-neighbor RGB + hardened alpha resize for pixel art props."""
+    rgb = cv2.resize(rgba[:, :, :3], (dst_w, dst_h), interpolation=cv2.INTER_NEAREST)
+    a = cv2.resize(rgba[:, :, 3], (dst_w, dst_h), interpolation=cv2.INTER_NEAREST)
+    a = np.where(a >= 128, 255, 0).astype(np.uint8)
+    return np.dstack([rgb, a])
+
+
+def process_raft_and_fx_sheet() -> None:
+    """Slice 2x2 raft_and_fx_sheet.png into crisp props."""
+    src_path = RAW_DIR / "raft_and_fx_sheet.png"
+    raw = np.array(Image.open(src_path).convert("RGBA"))
+    clean = chroma_key_and_despill(raw, preserve_pale_fx=False)
+    clean = strip_corner_sparkle_rgba(clean, patch_size=240)
+
+    h, w = clean.shape[:2]
+    mh, mw = h // 2, w // 2
+    specs = [
+        ("raft_topdown", clean[0:mh, 0:mw], 112),
+        ("raft_drop", clean[0:mh, mw:w], 128),
+        ("splash_burst", clean[mh:h, 0:mw], 112),
+        ("beer_mug", clean[mh:h, mw:w], 64),
+    ]
+
+    OUT_PROPS_DIR.mkdir(parents=True, exist_ok=True)
+    for name, quad, target_max in specs:
+        ys, xs = np.where(quad[:, :, 3] > 0)
+        if len(ys) == 0:
+            raise RuntimeError(f"Empty quadrant {name} in {src_path}")
+        trimmed = quad[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1]
+        th, tw = trimmed.shape[:2]
+        scale = target_max / max(th, tw)
+        nw = max(1, int(round(tw * scale)))
+        nh = max(1, int(round(th * scale)))
+        scaled = resize_rgba_crisp(trimmed, nw, nh)
+        out_path = OUT_PROPS_DIR / f"{name}.png"
+        Image.fromarray(scaled, mode="RGBA").save(out_path)
+        print(f"[prop] saved {out_path.relative_to(ROOT)} ({nw}x{nh})")
+
+
+def process_carrom_pieces() -> None:
+    """Slice 2x2 carrom_pieces.png into exact circularly centered 64x64 PNGs."""
+    src_path = RAW_DIR / "carrom_pieces.png"
+    raw = np.array(Image.open(src_path).convert("RGBA"))
+    clean = chroma_key_and_despill(raw, preserve_pale_fx=False)
+    clean = strip_corner_sparkle_rgba(clean, patch_size=240)
+
+    h, w = clean.shape[:2]
+    mh, mw = h // 2, w // 2
+    quads = [
+        ("striker", clean[0:mh, 0:mw], 60),
+        ("coin_white", clean[0:mh, mw:w], 58),
+        ("coin_black", clean[mh:h, 0:mw], 58),
+        ("coin_queen", clean[mh:h, mw:w], 58),
+    ]
+
+    OUT_PROPS_DIR.mkdir(parents=True, exist_ok=True)
+    for name, quad, disc_px in quads:
+        q = quad.copy()
+        keep = isolate_main_blob(q[:, :, 3], pad=8)
+        q[~keep, 3] = 0
+        ys, xs = np.where(q[:, :, 3] > 0)
+        trimmed = q[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1]
+        th, tw = trimmed.shape[:2]
+        side = max(th, tw)
+        sq = np.zeros((side, side, 4), dtype=np.uint8)
+        oy = (side - th) // 2
+        ox = (side - tw) // 2
+        sq[oy : oy + th, ox : ox + tw] = trimmed
+
+        scaled = resize_rgba_crisp(sq, disc_px, disc_px)
+        canvas = np.zeros((64, 64, 4), dtype=np.uint8)
+        pad = (64 - disc_px) // 2
+        canvas[pad : pad + disc_px, pad : pad + disc_px] = scaled
+
+        out_path = OUT_PROPS_DIR / f"{name}.png"
+        Image.fromarray(canvas, mode="RGBA").save(out_path)
+        print(f"[prop] saved {out_path.relative_to(ROOT)} (64x64)")
+
+
+def process_gokarna_bus() -> None:
+    """Process 1x1 gokarna_bus_sprite.png into crisp props/gokarna_bus.png."""
+    src_path = RAW_DIR / "gokarna_bus_sprite.png"
+    raw = np.array(Image.open(src_path).convert("RGBA"))
+    clean = chroma_key_and_despill(raw, preserve_pale_fx=False)
+    clean = strip_corner_sparkle_rgba(clean, patch_size=260)
+    keep = isolate_main_blob(clean[:, :, 3], pad=20)
+    clean[~keep, 3] = 0
+
+    ys, xs = np.where(clean[:, :, 3] > 0)
+    trimmed = clean[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1]
+    th, tw = trimmed.shape[:2]
+    target_w = 224
+    target_h = max(1, int(round(th * (target_w / tw))))
+    scaled = resize_rgba_crisp(trimmed, target_w, target_h)
+
+    OUT_PROPS_DIR.mkdir(parents=True, exist_ok=True)
+    out_path = OUT_PROPS_DIR / "gokarna_bus.png"
+    Image.fromarray(scaled, mode="RGBA").save(out_path)
+    print(f"[prop] saved {out_path.relative_to(ROOT)} ({target_w}x{target_h})")
+
+
+def remove_bg_corner_watermark(rgb: np.ndarray) -> np.ndarray:
+    """Gently inpaint the bottom-right Gemini sparkle centered at (-112.5, -112.5) without flat edges."""
+    out = rgb.copy()
+    h, w = out.shape[:2]
+    y0, x0 = max(0, h - 175), max(0, w - 175)
+    y1, x1 = max(0, h - 45), max(0, w - 45)
+    patch = out[y0:y1, x0:x1]
+    ph, pw = patch.shape[:2]
+
+    # Gemini sparkle center in full-res images is consistently at (w - 112.5, h - 112.5)
+    cx = (w - 112.5) - x0
+    cy = (h - 112.5) - y0
+    yy, xx = np.mgrid[0:ph, 0:pw]
+    dist_astroid = (np.abs((xx - cx) / 52.0) ** 0.65) + (np.abs((yy - cy) / 52.0) ** 0.65)
+    sparkle_mask = dist_astroid <= 1.0
+
+    mask_u8 = (sparkle_mask.astype(np.uint8)) * 255
+    mask_u8 = cv2.dilate(mask_u8, np.ones((5, 5), np.uint8), iterations=1)
+
+    inpainted_bgr = cv2.inpaint(
+        cv2.cvtColor(patch, cv2.COLOR_RGB2BGR),
+        mask_u8,
+        inpaintRadius=6,
+        flags=cv2.INPAINT_TELEA,
+    )
+    out[y0:y1, x0:x1] = cv2.cvtColor(inpainted_bgr, cv2.COLOR_BGR2RGB)
+    return out
+
+
+def process_backgrounds() -> None:
+    """Clean watermark and crisp-scale full-bleed 16:9 backgrounds (640x360) and carrom_board (512x512)."""
+    OUT_BG_DIR.mkdir(parents=True, exist_ok=True)
+    bg_16_9 = [
+        "big_waterfall_drop_bg.png",
+        "waterfall_venue_bg.png",
+        "bus_coast_bg.png",
+        "beach_trek_bg.png",
+        "shack_table_bg.png",
+    ]
+    for fname in bg_16_9:
+        src = RAW_DIR / fname
+        rgb = np.array(Image.open(src).convert("RGB"))
+        cleaned = remove_bg_corner_watermark(rgb)
+        # INTER_NEAREST preserves crisp pixel-art edges without blurry halos
+        scaled = cv2.resize(cleaned, (640, 360), interpolation=cv2.INTER_NEAREST)
+        out_path = OUT_BG_DIR / fname
+        Image.fromarray(scaled, mode="RGB").save(out_path)
+        print(f"[bg] saved {out_path.relative_to(ROOT)} (640x360)")
+
+    # Carrom board: 2048x2048 -> exact 4x integer scale to 512x512
+    cb_src = RAW_DIR / "carrom_board.png"
+    cb_rgb = np.array(Image.open(cb_src).convert("RGB"))
+    cb_cleaned = remove_bg_corner_watermark(cb_rgb)
+    cb_scaled = cv2.resize(cb_cleaned, (512, 512), interpolation=cv2.INTER_NEAREST)
+    cb_out = OUT_BG_DIR / "carrom_board.png"
+    Image.fromarray(cb_scaled, mode="RGB").save(cb_out)
+    print(f"[bg] saved {cb_out.relative_to(ROOT)} (512x512)")
+
+
+def build_verification_previews(
+    me_sheet: np.ndarray,
+    gf_sheet: np.ndarray,
+    me_shirtless_sheet: np.ndarray,
+    me_jump_sheet: np.ndarray,
+) -> None:
+    """Create preview_sprites.png (with baselines & centers) plus walk & jump cycle GIFs."""
     SCRIPTS_DIR.mkdir(parents=True, exist_ok=True)
     scale = 2
     cw, ch = CELL_W * scale, CELL_H * scale
@@ -390,18 +638,26 @@ def build_verification_previews(me_sheet: np.ndarray, gf_sheet: np.ndarray) -> N
     pad = 16
     sheet_w = 3 * cw
     sheet_h = 4 * ch
-    total_w = pad * 2 + sheet_w * 2 + gap
-    total_h = pad * 2 + sheet_h + 24
+    jcw, jch = JUMP_CELL_W * scale, JUMP_CELL_H * scale
+    jump_w = 4 * jcw
+    jump_h = 2 * jch
+
+    total_w = pad * 2 + sheet_w * 3 + gap * 2
+    total_h = pad * 3 + sheet_h + jump_h + 48
 
     preview = Image.new("RGBA", (total_w, total_h), (26, 26, 46, 255))
     draw = ImageDraw.Draw(preview)
 
-    for idx, (label, arr) in enumerate([("me_walk (144x256)", me_sheet), ("gf_walk (144x256)", gf_sheet)]):
+    walk_entries = [
+        ("me_walk (144x256)", me_sheet),
+        ("gf_walk (144x256)", gf_sheet),
+        ("me_walk_shirtless (144x256)", me_shirtless_sheet),
+    ]
+    for idx, (label, arr) in enumerate(walk_entries):
         ox = pad + idx * (sheet_w + gap)
         oy = pad + 20
         draw.text((ox, pad), label, fill=(244, 213, 141, 255))
 
-        # Subtle checkerboard behind cells
         for r in range(4):
             for c in range(3):
                 cx = ox + c * cw
@@ -412,7 +668,6 @@ def build_verification_previews(me_sheet: np.ndarray, gf_sheet: np.ndarray) -> N
         scaled = Image.fromarray(arr, mode="RGBA").resize((sheet_w, sheet_h), Image.Resampling.NEAREST)
         preview.alpha_composite(scaled, (ox, oy))
 
-        # Overlay 1px cyan head-center vertical line and 1px magenta feet-baseline
         for r in range(4):
             by = oy + r * ch + (CELL_H - BOTTOM_MARGIN - 1) * scale + (scale - 1)
             draw.line([(ox, by), (ox + sheet_w - 1, by)], fill=(255, 0, 255, 255), width=1)
@@ -420,13 +675,35 @@ def build_verification_previews(me_sheet: np.ndarray, gf_sheet: np.ndarray) -> N
             cx = ox + c * cw + (CELL_W // 2) * scale
             draw.line([(cx, oy), (cx, oy + sheet_h - 1)], fill=(0, 255, 255, 255), width=1)
 
+    # Bottom row: me_jump (256x128)
+    jox = pad
+    joy = pad * 2 + sheet_h + 40
+    draw.text((jox, pad * 2 + sheet_h + 20), "me_jump (256x128, 64x64 cells)", fill=(244, 213, 141, 255))
+    for r in range(2):
+        for c in range(4):
+            cx = jox + c * jcw
+            cy = joy + r * jch
+            bg_col = (44, 38, 66, 255) if (r + c) % 2 == 0 else (36, 31, 56, 255)
+            draw.rectangle([cx, cy, cx + jcw - 1, cy + jch - 1], fill=bg_col)
+    jscaled = Image.fromarray(me_jump_sheet, mode="RGBA").resize((jump_w, jump_h), Image.Resampling.NEAREST)
+    preview.alpha_composite(jscaled, (jox, joy))
+    for r in range(2):
+        by = joy + r * jch + (JUMP_CELL_H - JUMP_BOTTOM_MARGIN - 1) * scale + (scale - 1)
+        draw.line([(jox, by), (jox + jump_w - 1, by)], fill=(255, 0, 255, 255), width=1)
+    for c in range(4):
+        cx = jox + c * jcw + (JUMP_CELL_W // 2) * scale
+        draw.line([(cx, joy), (cx, joy + jump_h - 1)], fill=(0, 255, 255, 255), width=1)
+
     preview_path = SCRIPTS_DIR / "preview_sprites.png"
     preview.save(preview_path)
     print(f"[preview] saved {preview_path.relative_to(ROOT)}")
 
-    # Animated GIFs: 4 directions side-by-side looping [0, 1, 2, 1] at ~7 fps
     seq = [0, 1, 2, 1]
-    for name, arr in [("me_walk_preview.gif", me_sheet), ("gf_walk_preview.gif", gf_sheet)]:
+    for name, arr in [
+        ("me_walk_preview.gif", me_sheet),
+        ("gf_walk_preview.gif", gf_sheet),
+        ("me_walk_shirtless_preview.gif", me_shirtless_sheet),
+    ]:
         frames: list[Image.Image] = []
         for col in seq:
             frame = Image.new("RGBA", (4 * cw, ch), (30, 27, 46, 255))
@@ -436,27 +713,32 @@ def build_verification_previews(me_sheet: np.ndarray, gf_sheet: np.ndarray) -> N
                 frame.alpha_composite(cell_img, (row * cw, 0))
             frames.append(frame.convert("P", palette=Image.Palette.ADAPTIVE))
         gif_path = SCRIPTS_DIR / name
-        frames[0].save(
-            gif_path,
-            save_all=True,
-            append_images=frames[1:],
-            duration=143,
-            loop=0,
-        )
+        frames[0].save(gif_path, save_all=True, append_images=frames[1:], duration=143, loop=0)
         print(f"[preview] saved {gif_path.relative_to(ROOT)}")
+
+    # Animated jump GIF across all 8 frames
+    jump_frames: list[Image.Image] = []
+    for idx in range(8):
+        r, c = idx // 4, idx % 4
+        frame = Image.new("RGBA", (jcw, jch), (30, 27, 46, 255))
+        cell = me_jump_sheet[r * JUMP_CELL_H : (r + 1) * JUMP_CELL_H, c * JUMP_CELL_W : (c + 1) * JUMP_CELL_W]
+        cell_img = Image.fromarray(cell, mode="RGBA").resize((jcw, jch), Image.Resampling.NEAREST)
+        frame.alpha_composite(cell_img, (0, 0))
+        jump_frames.append(frame.convert("P", palette=Image.Palette.ADAPTIVE))
+    jump_gif = SCRIPTS_DIR / "me_jump_preview.gif"
+    jump_frames[0].save(jump_gif, save_all=True, append_images=jump_frames[1:], duration=200, loop=0)
+    print(f"[preview] saved {jump_gif.relative_to(ROOT)}")
 
 
 def main() -> None:
-    me_sheet = process_walk_sheet(
-        RAW_DIR / "me_walk_sprite.png",
-        OUT_SPRITES_DIR / "me_walk.png",
-        "me_walk",
+    me_sheet = process_walk_sheet(RAW_DIR / "me_walk_sprite.png", OUT_SPRITES_DIR / "me_walk.png", "me_walk")
+    gf_sheet = process_walk_sheet(RAW_DIR / "her_walk_sprite.png", OUT_SPRITES_DIR / "gf_walk.png", "gf_walk")
+    me_shirtless_sheet = process_walk_sheet(
+        RAW_DIR / "me_walk_shirtless.png",
+        OUT_SPRITES_DIR / "me_walk_shirtless.png",
+        "me_walk_shirtless",
     )
-    gf_sheet = process_walk_sheet(
-        RAW_DIR / "her_walk_sprite.png",
-        OUT_SPRITES_DIR / "gf_walk.png",
-        "gf_walk",
-    )
+    me_jump_sheet = process_jump_sheet(RAW_DIR / "me_jump.png", OUT_SPRITES_DIR / "me_jump.png")
 
     process_portrait_sheet(
         RAW_DIR / "me_dialogue_portrait.png",
@@ -468,9 +750,32 @@ def main() -> None:
         ["gf_happy", "gf_terrified", "gf_smirk", "gf_squint"],
         preserve_sleeve_watermark=True,
     )
+    process_portrait_sheet(
+        RAW_DIR / "gf_portraits_ch1_fear.png",
+        ["gf_uneasy", "gf_scared", "gf_max_panic", "gf_drenched"],
+        preserve_sleeve_watermark=True,
+        preserve_pale_fx=True,
+    )
+    process_portrait_sheet(
+        RAW_DIR / "gf_portraits_ch2_drunk.png",
+        ["gf_tipsy", "gf_drunk_mid", "gf_drunk_max", "gf_carrom_focused"],
+        preserve_sleeve_watermark=True,
+        preserve_pale_fx=True,
+    )
+    process_portrait_sheet(
+        RAW_DIR / "me_portraits_extra.png",
+        ["me_drunk_mid", "me_drunk_max", "me_beach_flex", "me_waterfall_wet"],
+        preserve_sleeve_watermark=True,
+        preserve_pale_fx=True,
+    )
 
-    build_verification_previews(me_sheet, gf_sheet)
-    print("All sprites and portraits processed cleanly!")
+    process_raft_and_fx_sheet()
+    process_carrom_pieces()
+    process_gokarna_bus()
+    process_backgrounds()
+
+    build_verification_previews(me_sheet, gf_sheet, me_shirtless_sheet, me_jump_sheet)
+    print("All sprites, portraits, props, and backgrounds processed cleanly!")
 
 
 if __name__ == "__main__":

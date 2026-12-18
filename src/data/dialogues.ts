@@ -43,7 +43,7 @@ export const CH1_SETUP: DialogueLine[] = [
 export const CH1_BANTER = {
   splash1: {
     speaker: 'gf',
-    expr: 'terrified',
+    expr: 'uneasy',
     text: 'MY SOUL JUST LEFT MY BODY!'
   } as DialogueLine,
   splash2: {
@@ -53,7 +53,7 @@ export const CH1_BANTER = {
   } as DialogueLine,
   waterfall: {
     speaker: 'gf',
-    expr: 'terrified',
+    expr: 'scared',
     text: 'I SPECIFICALLY SAID NOT THE WATERFALL!!'
   } as DialogueLine,
   dodge: {
@@ -68,20 +68,96 @@ export const CH1_BANTER = {
   } as DialogueLine
 };
 
+export interface Ch1CatchPhrase {
+  category: 'hit' | 'waterfall' | 'dodge' | 'tease';
+  line: DialogueLine;
+}
+
+export const CH1_CATCHPHRASES: Ch1CatchPhrase[] = [
+  {
+    category: 'waterfall',
+    line: { speaker: 'gf', expr: 'max_panic', text: "OH GOD WE'RE GOING VERTICAL!" }
+  },
+  {
+    category: 'hit',
+    line: { speaker: 'gf', expr: 'scared', text: "IS THIS STILL CONSIDERED 'CHILL'?!" }
+  },
+  {
+    category: 'hit',
+    line: { speaker: 'gf', expr: 'terrified', text: 'I AM NEVER TRUSTING A WATER-TYPE AGAIN!' }
+  },
+  {
+    category: 'waterfall',
+    line: { speaker: 'gf', expr: 'max_panic', text: 'MY LIFE JUST FLASHED—AND IT WAS ALL WET!' }
+  },
+  {
+    category: 'hit',
+    line: { speaker: 'me', expr: 'happy', text: 'WOOO! Free roller coaster!' }
+  },
+  {
+    category: 'tease',
+    line: { speaker: 'me', expr: 'smirk', text: "Just lean forward, you're basically the hood ornament!" }
+  },
+  {
+    category: 'dodge',
+    line: { speaker: 'gf', expr: 'scared', text: 'Why are you steering WITH your eyes closed??' }
+  },
+  {
+    category: 'hit',
+    line: { speaker: 'gf', expr: 'uneasy', text: 'Okay, my shoes are officially aquariums now.' }
+  },
+  {
+    category: 'waterfall',
+    line: { speaker: 'me', expr: 'smirk', text: 'Look Ma, no brakes! Straight into the foam!' }
+  },
+  {
+    category: 'dodge',
+    line: { speaker: 'gf', expr: 'squint', text: 'Did we just bounce off a boulder sideways?!' }
+  },
+  {
+    category: 'tease',
+    line: { speaker: 'me', expr: 'happy', text: 'Free river facial! Skincare routine unlocked!' }
+  },
+  {
+    category: 'hit',
+    line: { speaker: 'gf', expr: 'terrified', text: 'MY GLASSES HAVE WINDSHIELD WIPERS IN MY DREAMS NOW!' }
+  },
+  {
+    category: 'tease',
+    line: { speaker: 'gf', expr: 'uneasy', text: "If we flip, I'm telling everyone you pushed me!" }
+  },
+  {
+    category: 'waterfall',
+    line: { speaker: 'me', expr: 'happy', text: 'Squirtle used Hydro Pump! Super effective on passenger!' }
+  }
+];
+
+export const CH1_FINALE_CREST_ME: DialogueLine = {
+  speaker: 'me',
+  expr: 'smirk',
+  text: 'Oh hey, the river gets really quiet up here!'
+};
+
+export const CH1_FINALE_CREST_GF: DialogueLine = {
+  speaker: 'gf',
+  expr: 'max_panic',
+  text: 'WHERE DID THE REST OF THE RIVER GO?!'
+};
+
 export const CH1_DEBRIEF: DialogueLine[] = [
   {
     speaker: 'gf',
-    expr: 'terrified',
+    expr: 'drenched',
     text: 'I survived. Barely. I think half the river is currently in my ears.'
   },
   {
     speaker: 'me',
-    expr: 'happy',
+    expr: 'waterfall_wet',
     text: 'See? Totally fine! Told you I had steering handled.'
   },
   {
     speaker: 'gf',
-    expr: 'squint',
+    expr: 'drenched',
     text: 'You literally pointed us straight into every single drop.'
   },
   {
@@ -142,13 +218,43 @@ export const CH2_SETUP: DialogueLine[] = [
 export const CH2_BANTER = {
   aiPocket: {
     speaker: 'gf',
-    expr: 'smirk',
+    expr: 'carrom_focused',
     text: 'Too easy. Next.'
   } as DialogueLine,
   beerSip: {
     speaker: 'me',
-    expr: 'dizzy',
+    expr: 'drunk_mid',
     text: 'Group stories are peak tonight... why is the board gently tilting?'
+  } as DialogueLine,
+  beerSipHeavy: {
+    speaker: 'me',
+    expr: 'drunk_max',
+    text: 'I see THREE strikers! Aiming for the middle one, wish me luck!'
+  } as DialogueLine,
+  gfTipsy: {
+    speaker: 'gf',
+    expr: 'tipsy',
+    text: 'Hehe, cheers! Watch me sink this anyway.'
+  } as DialogueLine,
+  gfDrunkMid: {
+    speaker: 'gf',
+    expr: 'drunk_mid',
+    text: 'Wait this beer is actually great—still beating you though!'
+  } as DialogueLine,
+  gfDrunkMax: {
+    speaker: 'gf',
+    expr: 'drunk_max',
+    text: '*Hic* Wait which pocket did I call? Doesn’t matter, it went in!'
+  } as DialogueLine,
+  queenPocket: {
+    speaker: 'gf',
+    expr: 'carrom_focused',
+    text: 'RED QUEEN! Oh yeah, zero mercy on the board!'
+  } as DialogueLine,
+  scratch: {
+    speaker: 'gf',
+    expr: 'smirk',
+    text: 'Did you just pocket your own striker? Legendary.'
   } as DialogueLine,
   playerMiss: {
     speaker: 'gf',
@@ -162,7 +268,7 @@ export const CH2_BANTER = {
   } as DialogueLine,
   playerHitGf: {
     speaker: 'gf',
-    expr: 'smirk',
+    expr: 'carrom_focused',
     text: 'Cute. Watch this.'
   } as DialogueLine,
   lateMatch: {
@@ -174,17 +280,17 @@ export const CH2_BANTER = {
 export const CH2_DEBRIEF: DialogueLine[] = [
   {
     speaker: 'gf',
-    expr: 'smirk',
+    expr: 'drunk_mid',
     text: 'Good game! Maybe practice on a flat table next time.'
   },
   {
     speaker: 'me',
-    expr: 'dizzy',
+    expr: 'drunk_max',
     text: "In my defense... you're terrifyingly good at this. And the beers helped. Or hurt. Unclear."
   },
   {
     speaker: 'gf',
-    expr: 'happy',
+    expr: 'tipsy',
     text: 'Honestly, this has been a really fun night.'
   },
   {
@@ -209,19 +315,50 @@ export const CH3_WATERFALL_SETUP: DialogueLine[] = [
   {
     speaker: 'gf',
     expr: 'happy',
-    text: "I'll guard the bags! You go ahead and do your dramatic cliff thing."
+    text: "I'm claiming this dry boulder! Zero water touching my shoes today."
   },
   {
     speaker: 'me',
     expr: 'smirk',
-    text: "Watch and learn. Remember, I'm a Water-Type."
+    text: "Oh, the dry boulder? That sounds like a personal challenge for a Water-Type."
+  }
+];
+
+export const CH3_WATERFALL_SPLASH_HIT_REACTIONS: DialogueLine[] = [
+  {
+    speaker: 'gf',
+    expr: 'uneasy',
+    text: 'HEY! I specifically picked the dry boulder!!'
+  },
+  {
+    speaker: 'gf',
+    expr: 'scared',
+    text: 'STOP SPLASHING! My glasses are getting river-fogged!'
+  },
+  {
+    speaker: 'gf',
+    expr: 'drenched',
+    text: "OKAY THAT'S IT! Go jump off that cliff before I push you in!"
+  }
+];
+
+export const CH3_WATERFALL_BEFORE_JUMP: DialogueLine[] = [
+  {
+    speaker: 'gf',
+    expr: 'drenched',
+    text: 'Since you have SO much energy—go climb those rocks and show me this legendary cliff jump.'
+  },
+  {
+    speaker: 'me',
+    expr: 'smirk',
+    text: 'Watch and learn. Climbing the slippery rocks in 3... 2...'
   }
 ];
 
 export const CH3_WATERFALL_AFTER: DialogueLine[] = [
   {
     speaker: 'me',
-    expr: 'happy',
+    expr: 'waterfall_wet',
     text: 'OH YEAH! Did you see the airtime on that?!'
   },
   {
@@ -235,28 +372,93 @@ export const CH3_WATERFALL_AFTER: DialogueLine[] = [
   }
 ];
 
-export const CH3_BEACH_SETUP: DialogueLine[] = [
+export const CH3_BUS_TRANSIT: DialogueLine[] = [
   {
     speaker: 'narrator',
-    text: 'Then came the Gokarna beach trek. Sun out, waves rolling in—that’s when it hit me: I was seriously attracted to her.'
+    text: 'After the waterfall... next stop: Gokarna Beach!'
+  },
+  {
+    speaker: 'gf',
+    expr: 'squint',
+    text: 'Wait—are you already taking your shirt off inside the bus?!'
   },
   {
     speaker: 'me',
-    expr: 'smirk',
-    text: 'Peak fitness era. Sunglasses on. Shirt off. Time to turn on the charm.'
+    expr: 'beach_flex',
+    text: 'Peak fitness window is open! Sun is out, sunglasses on, zero shame!'
+  }
+];
+
+export const CH3_BEACH_SETUP: DialogueLine[] = [
+  {
+    speaker: 'narrator',
+    text: 'Then came the Gokarna beach trek. Sun out, coastal trail winding down to the waves.'
+  },
+  {
+    speaker: 'me',
+    expr: 'beach_flex',
+    text: 'Peak fitness era. Sunglasses on. Shirt off. Time to walk down together.'
   },
   {
     speaker: 'gf',
     expr: 'happy',
-    text: "I'm just gonna stay right here where the ocean can't touch my knees."
+    text: "Lead the way! Just don't expect me to go anywhere near deep ocean water."
   }
+];
+
+export const CH3_BEACH_TREK_STOPS: DialogueLine[][] = [
+  [
+    {
+      speaker: 'gf',
+      expr: 'happy',
+      text: 'Okay, this cliff view over the bay is actually unreal.'
+    },
+    {
+      speaker: 'me',
+      expr: 'smirk',
+      text: 'Right? Almost as good as my waterfall dive earlier.'
+    }
+  ],
+  [
+    {
+      speaker: 'narrator',
+      text: 'Walking down the wooden steps with the ocean breeze—that was the exact moment it hit me: I was seriously attracted to her.'
+    },
+    {
+      speaker: 'me',
+      expr: 'happy',
+      text: 'Careful on the sand stairs! Here, watch the drop.'
+    }
+  ],
+  [
+    {
+      speaker: 'gf',
+      expr: 'happy',
+      text: "I'm stopping right here on the dry sand! Ankle-deep is my absolute legal limit."
+    },
+    {
+      speaker: 'me',
+      expr: 'beach_flex',
+      text: 'Cool, watch me hit a quick casual beach pose by the waves.'
+    }
+  ]
 ];
 
 export const CH3_BEACH_BANTER = {
   flex: {
     speaker: 'me',
-    expr: 'smirk',
+    expr: 'beach_flex',
     text: 'Casual stretch. Definitely not flexing.'
+  } as DialogueLine,
+  flex2: {
+    speaker: 'me',
+    expr: 'beach_flex',
+    text: 'Sun hit the shoulders just right! Flex #2!'
+  } as DialogueLine,
+  flex3: {
+    speaker: 'me',
+    expr: 'beach_flex',
+    text: '3-flex charm streak! Surely she is totally mesmerized right now!'
   } as DialogueLine,
   pov: {
     speaker: 'gf',
@@ -264,6 +466,91 @@ export const CH3_BEACH_BANTER = {
     text: 'Wait... is that you waving? Or a very determined blurry palm tree?'
   } as DialogueLine
 };
+
+export interface ShackStoryTopic {
+  id: string;
+  title: string;
+  lines: DialogueLine[];
+}
+
+export const CH3_SHACK_INTRO: DialogueLine[] = [
+  {
+    speaker: 'narrator',
+    text: 'Sunset at the beach shack. Cold beers, seafood platter, fairy lights—and hours of actual conversation.'
+  },
+  {
+    speaker: 'gf',
+    expr: 'smirk',
+    text: 'Alright, golden hour table is ours. What are we talking about first?'
+  }
+];
+
+export const CH3_SHACK_TOPICS: ShackStoryTopic[] = [
+  {
+    id: 'river',
+    title: 'The River Incident',
+    lines: [
+      {
+        speaker: 'gf',
+        expr: 'drenched',
+        text: 'You looked me dead in the eyes and said "sit in front and chill" before steering into EVERY rapid.'
+      },
+      {
+        speaker: 'me',
+        expr: 'happy',
+        text: 'Hey, you got the authentic front-row Gokarna Splash Mountain experience!'
+      }
+    ]
+  },
+  {
+    id: 'carrom',
+    title: 'Carrom Queen Secrets',
+    lines: [
+      {
+        speaker: 'me',
+        expr: 'dizzy',
+        text: 'Still trying to figure out how your aim got BETTER with every beer while the board spun for me.'
+      },
+      {
+        speaker: 'gf',
+        expr: 'carrom_focused',
+        text: 'Years of quiet practice. Never challenge someone who holds a beer and still pockets the Queen.'
+      }
+    ]
+  },
+  {
+    id: 'jump',
+    title: 'Why I Jumped',
+    lines: [
+      {
+        speaker: 'gf',
+        expr: 'smirk',
+        text: 'Be honest. Did you jump off that waterfall just to show off?'
+      },
+      {
+        speaker: 'me',
+        expr: 'nervous',
+        text: 'Look... it was 40% Water-Type instincts and 60% hoping you were watching. Wait—were you even wearing glasses?'
+      }
+    ]
+  },
+  {
+    id: 'impressions',
+    title: 'First Impressions',
+    lines: [
+      {
+        speaker: 'gf',
+        expr: 'happy',
+        text: 'Honestly? Between the goofy confidence and zero drama, this trip turned out way better than I expected.'
+      },
+      {
+        speaker: 'me',
+        expr: 'happy',
+        text: 'Same. Best sunset of the whole trip, right here.'
+      }
+    ]
+  }
+];
 
 export const CH3_BEACH_AFTER: DialogueLine[] = [
   {

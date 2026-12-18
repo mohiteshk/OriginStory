@@ -1,59 +1,118 @@
 import Phaser from 'phaser';
-import { TouchControls } from '../ui/TouchControls';
 import { DialogueSystem } from '../ui/DialogueSystem';
 import { createChapterHeader } from '../ui/ChapterHeader';
 import { SoundFX } from '../audio/SoundFX';
 import { CH2_BANTER, CH2_DEBRIEF, CH2_SETUP } from '../data/dialogues';
 import { SPEAKER_GF, SPEAKER_ME } from '../data/characters';
-import { getIdleFrame } from '../textures/CharacterAnimations';
+import {
+  areAnyBodiesMoving,
+  isStrikerOverlappingCoin,
+  stepCarromPhysics,
+  type CarromBoardBounds,
+  type CarromBody
+} from '../game/carromPhysics';
 
-interface CoinObj {
-  sprite: Phaser.Physics.Arcade.Image;
-  kind: 'white' | 'black' | 'queen';
-  pocketed: boolean;
+const COINS_PER_SIDE = 5;
+const MAX_ROUNDS = 8;
+
+type ActivePlayer = 'me' | 'gf';
+type MatchPhase = 'dialogue' | 'aim' | 'ai_thinking' | 'shot' | 'finished';
+
+interface PieceVisual {
+  body: CarromBody;
+  sprite: Phaser.GameObjects.Image;
+  shadow: Phaser.GameObjects.Ellipse;
+  baseDisplaySize: number;
 }
 
-type TurnPhase = 'dialogue' | 'player_aim' | 'player_shot' | 'ai_aim' | 'ai_shot' | 'finished';
+const DRUNK_ME_PORTRAITS = ['me_happy', 'me_dizzy', 'me_drunk_mid', 'me_drunk_max'];
+const DRUNK_GF_PORTRAITS = ['gf_smirk', 'gf_tipsy', 'gf_drunk_mid', 'gf_drunk_max'];
+const DRUNK_LABELS = ['Sober', 'Tipsy', 'Buzzed', 'Wasted!'];
 
 export class Chapter2CarromScene extends Phaser.Scene {
-  private controls!: TouchControls;
   private dialogue!: DialogueSystem;
   private setHeaderStatus!: (s: string) => void;
 
-  private striker!: Phaser.Physics.Arcade.Image;
-  private coins: CoinObj[] = [];
+  // Board geometry (aligned to 512x512 carrom_board.png scaled to 268x268)
+  private readonly bx = 320;
+  private readonly by = 166;
+  private readonly boardSize = 268;
+  private readonly baselineDy = 75.4;
+  private readonly baselineHalfW = 72;
+  private readonly coinRadius = 7.4;
+  private readonly strikerRadius = 9.8;
+  private boardBounds!: CarromBoardBounds;
+
+  private bodies: CarromBody[] = [];
+  private visuals: Map<string, PieceVisual> = new Map();
+  private strikerBody!: CarromBody;
   private aimGraphics!: Phaser.GameObjects.Graphics;
 
-  private meSprite!: Phaser.GameObjects.Sprite;
-  private gfSprite!: Phaser.GameObjects.Sprite;
-  private meBasePos = { x: 94, y: 238 };
-  private gfBasePos = { x: 546, y: 238 };
-
-  private phase: TurnPhase = 'dialogue';
+  // Turn & match state
+  private phase: MatchPhase = 'dialogue';
+  private activePlayer: ActivePlayer = 'me';
+  private autoPlayHer = false;
   private round = 1;
-  private readonly maxRounds = 3;
 
-  private playerScore = 0;
+  private myScore = 0;
   private gfScore = 0;
-  private beerSips = 0;
-  private aimAngle = -Math.PI / 2;
-  private shotTimer = 0;
-  private pocketedThisShot = 0;
+  private queenBonusPending = false;
+  private myDrunkLevel = 0;
+  private herDrunkLevel = 0;
+
+  private pocketedOwnThisShot = 0;
+  private scratchedThisShot = false;
   private firedLateBanter = false;
 
-  // Board bounds (inner playable surface)
-  private readonly bx = 320;
-  private readonly by = 186;
-  private readonly halfBoard = 112;
-  private pockets: { x: number; y: number }[] = [];
+  // Aim & power state
+  private strikerSliderNorm = 0; // -1..1 along baseline
+  private strikerOverlapBlocked = false;
+  private aimAngle = -Math.PI / 2;
+  private isCharging = false;
+  private chargePhase = 0; // oscillates 0..1..0
+  private chargeDir = 1;
+  private chargePower = 0.6;
+  private isBoardDragging = false;
 
-  private scoreLabel!: Phaser.GameObjects.Text;
-  private beerLabel!: Phaser.GameObjects.Text;
-  private beerBtn!: Phaser.GameObjects.Container;
-  private hintText!: Phaser.GameObjects.Text;
+  // Input states (buttons + keyboard)
+  private slideDirInput = 0;
+  private rotateDirInput = 0;
+  private keyLeftDown = false;
+  private keyRightDown = false;
+  private keyADown = false;
+  private keyDDown = false;
+  private spaceCharging = false;
+  private lastClackAt = 0;
 
-  private dragStart?: { x: number; y: number };
-  private isDraggingAim = false;
+  // UI elements
+  private myPortrait!: Phaser.GameObjects.Image;
+  private myCardBorder!: Phaser.GameObjects.Rectangle;
+  private myTurnTag!: Phaser.GameObjects.Text;
+  private myCoinsText!: Phaser.GameObjects.Text;
+  private myBeerIcons: Phaser.GameObjects.Image[] = [];
+  private myDrunkText!: Phaser.GameObjects.Text;
+
+  private gfPortrait!: Phaser.GameObjects.Image;
+  private gfCardBorder!: Phaser.GameObjects.Rectangle;
+  private gfTurnTag!: Phaser.GameObjects.Text;
+  private gfCoinsText!: Phaser.GameObjects.Text;
+  private gfBeerIcons: Phaser.GameObjects.Image[] = [];
+  private gfDrunkText!: Phaser.GameObjects.Text;
+
+  private scoreBoardText!: Phaser.GameObjects.Text;
+  private turnBanner!: Phaser.GameObjects.Text;
+  private hintBanner!: Phaser.GameObjects.Text;
+  private autoToggleText!: Phaser.GameObjects.Text;
+  private cheersBtnBg!: Phaser.GameObjects.Rectangle;
+
+  private sliderTrackX = 320;
+  private sliderTrackY = 332;
+  private sliderTrackW = 148;
+  private sliderKnob!: Phaser.GameObjects.Arc;
+  private powerBarFill!: Phaser.GameObjects.Rectangle;
+  private powerPctText!: Phaser.GameObjects.Text;
+  private strikeBtnBg!: Phaser.GameObjects.Rectangle;
+  private strikeBtnLabel!: Phaser.GameObjects.Text;
 
   constructor() {
     super({ key: 'Chapter2CarromScene' });
@@ -61,590 +120,1130 @@ export class Chapter2CarromScene extends Phaser.Scene {
 
   public create(): void {
     this.phase = 'dialogue';
+    this.activePlayer = 'me';
+    this.autoPlayHer = false;
     this.round = 1;
-    this.playerScore = 0;
+    this.myScore = 0;
     this.gfScore = 0;
-    this.beerSips = 0;
-    this.aimAngle = -Math.PI / 2;
-    this.pocketedThisShot = 0;
+    this.queenBonusPending = false;
+    this.myDrunkLevel = 0;
+    this.herDrunkLevel = 0;
+    this.pocketedOwnThisShot = 0;
+    this.scratchedThisShot = false;
     this.firedLateBanter = false;
-    this.coins = [];
-    this.isDraggingAim = false;
+    this.strikerSliderNorm = 0;
+    this.strikerOverlapBlocked = false;
+    this.aimAngle = -Math.PI / 2;
+    this.isCharging = false;
+    this.chargePhase = 0;
+    this.chargeDir = 1;
+    this.chargePower = 0.6;
+    this.isBoardDragging = false;
+    this.slideDirInput = 0;
+    this.rotateDirInput = 0;
+    this.keyLeftDown = false;
+    this.keyRightDown = false;
+    this.keyADown = false;
+    this.keyDDown = false;
+    this.spaceCharging = false;
+    this.bodies = [];
+    this.visuals = new Map();
+    this.myBeerIcons = [];
+    this.gfBeerIcons = [];
 
-    this.drawHomestayBackdrop();
-    this.drawCarromBoard();
-    this.createCharacterSprites();
-
+    this.drawBackdropAndBoard();
     this.aimGraphics = this.add.graphics().setDepth(45);
-
-    this.striker = this.physics.add
-      .image(this.bx, this.by + 74, 'carrom_striker')
-      .setDisplaySize(22, 22)
-      .setDepth(50);
-    this.striker.setCircle(this.striker.width * 0.5);
-    this.striker.setBounce(0.86);
-    this.striker.setDamping(true);
-    this.striker.setDrag(0.18);
-    this.striker.setMaxVelocity(560);
-
-    this.spawnCoins();
-    this.setupCollisions();
+    this.createPieces();
 
     const header = createChapterHeader(this, 'CH.2: THE CARROM SHARK');
     this.setHeaderStatus = header.setStatus;
-    this.updateHeaderStatus();
 
-    this.createSidePanels();
-
-    this.controls = new TouchControls(this, {
-      aLabel: 'FLICK',
-      bLabel: 'BEER',
-      showB: true,
-      visible: false
-    });
-    this.dialogue = new DialogueSystem(this);
-
+    this.createSidePanelsAndControls();
+    this.setupKeyboardControls();
     this.setupBoardPointerDrag();
+
+    this.dialogue = new DialogueSystem(this);
+    this.refreshHud();
     this.cameras.main.fadeIn(250, 26, 26, 46);
 
-    // Beat 1: Setup
     this.dialogue.showSequence(CH2_SETUP, () => {
-      this.startPlayerTurn();
+      this.startTurn('me');
     });
   }
 
-  private drawHomestayBackdrop(): void {
-    this.add.rectangle(320, 180, 640, 360, 0x2e1b12);
+  private drawBackdropAndBoard(): void {
+    // Warm homestay table surface
+    this.add.rectangle(320, 180, 640, 360, 0x26150c);
     const g = this.add.graphics();
-    g.fillStyle(0x3f2417, 1);
+    g.fillStyle(0x341d10, 1);
     for (let x = 0; x < 640; x += 64) {
-      g.fillRect(x, 0, 60, 360);
+      g.fillRect(x, 0, 58, 360);
     }
+
+    // Drop shadow behind board
+    this.add.rectangle(this.bx + 4, this.by + 5, this.boardSize, this.boardSize, 0x000000, 0.45).setDepth(5);
+
+    if (this.textures.exists('carrom_board')) {
+      this.add.image(this.bx, this.by, 'carrom_board').setDisplaySize(this.boardSize, this.boardSize).setDepth(10);
+    } else {
+      this.add.rectangle(this.bx, this.by, this.boardSize, this.boardSize, 0x5c2e14).setDepth(10);
+      this.add.rectangle(this.bx, this.by, 218, 218, 0xf3ddb1).setDepth(11);
+    }
+
+    const half = this.boardSize / 2;
+    const innerHalf = half * 0.81;
+    const pocketOffset = half * 0.715;
+    const pocketRadius = this.boardSize * 0.045;
+
+    this.boardBounds = {
+      cx: this.bx,
+      cy: this.by,
+      innerHalf,
+      pocketRadius,
+      pockets: [
+        { x: this.bx - pocketOffset, y: this.by - pocketOffset },
+        { x: this.bx + pocketOffset, y: this.by - pocketOffset },
+        { x: this.bx - pocketOffset, y: this.by + pocketOffset },
+        { x: this.bx + pocketOffset, y: this.by + pocketOffset }
+      ]
+    };
   }
 
-  private createCharacterSprites(): void {
-    // Wooden stools & both walk sprites flanking the carrom table
-    this.add.ellipse(this.meBasePos.x, this.meBasePos.y + 24, 34, 12, 0x1a0e07, 0.7).setDepth(20);
-    this.add.ellipse(this.gfBasePos.x, this.gfBasePos.y + 24, 34, 12, 0x1a0e07, 0.7).setDepth(20);
-
-    this.meSprite = this.add
-      .sprite(this.meBasePos.x, this.meBasePos.y, 'me_walk', getIdleFrame('right'))
-      .setDisplaySize(42, 56)
-      .setDepth(30);
-    this.gfSprite = this.add
-      .sprite(this.gfBasePos.x, this.gfBasePos.y, 'gf_walk', getIdleFrame('left'))
-      .setDisplaySize(42, 56)
-      .setDepth(30);
-
-    this.add
-      .text(this.meBasePos.x, this.meBasePos.y + 34, SPEAKER_ME.toUpperCase(), {
-        fontFamily: 'Courier New, monospace',
-        fontSize: '9px',
-        fontStyle: 'bold',
-        color: '#93c5fd',
-        backgroundColor: '#1a1a2ecc',
-        padding: { x: 4, y: 1 }
-      })
-      .setOrigin(0.5)
-      .setDepth(32);
-
-    this.add
-      .text(this.gfBasePos.x, this.gfBasePos.y + 34, SPEAKER_GF.toUpperCase(), {
-        fontFamily: 'Courier New, monospace',
-        fontSize: '9px',
-        fontStyle: 'bold',
-        color: '#fda4af',
-        backgroundColor: '#1a1a2ecc',
-        padding: { x: 4, y: 1 }
-      })
-      .setOrigin(0.5)
-      .setDepth(32);
-  }
-
-  private drawCarromBoard(): void {
-    const g = this.add.graphics();
-    const outer = this.halfBoard + 18;
-    g.fillStyle(0x5c2e14, 1);
-    g.fillRoundedRect(this.bx - outer, this.by - outer, outer * 2, outer * 2, 10);
-    g.lineStyle(3, 0x2b1206, 1);
-    g.strokeRoundedRect(this.bx - outer, this.by - outer, outer * 2, outer * 2, 10);
-
-    g.fillStyle(0xf8e3b8, 1);
-    g.fillRect(this.bx - this.halfBoard, this.by - this.halfBoard, this.halfBoard * 2, this.halfBoard * 2);
-    g.lineStyle(2, 0x92400e, 1);
-    g.strokeRect(this.bx - this.halfBoard, this.by - this.halfBoard, this.halfBoard * 2, this.halfBoard * 2);
-
-    g.lineStyle(2, 0xdc2626, 0.7);
-    g.strokeCircle(this.bx, this.by, 28);
-    g.strokeCircle(this.bx, this.by, 8);
-
-    g.lineStyle(2, 0x78350f, 0.65);
-    g.strokeRoundedRect(this.bx - 74, this.by + 68, 148, 12, 6);
-    g.strokeRoundedRect(this.bx - 74, this.by - 80, 148, 12, 6);
-
-    const pOff = this.halfBoard - 11;
-    this.pockets = [
-      { x: this.bx - pOff, y: this.by - pOff },
-      { x: this.bx + pOff, y: this.by - pOff },
-      { x: this.bx - pOff, y: this.by + pOff },
-      { x: this.bx + pOff, y: this.by + pOff }
+  private createPieces(): void {
+    // 5 White + 5 Black + 1 Queen in a crisp non-overlapping hexagonal Carrom rack
+    const ring1Dist = 16.6;
+    const ring2Dist = 31.8;
+    const rack: Array<{ dx: number; dy: number; kind: 'white' | 'black' | 'queen' }> = [
+      { dx: 0, dy: 0, kind: 'queen' }
     ];
-    for (const p of this.pockets) {
-      g.fillStyle(0x111827, 1);
-      g.fillCircle(p.x, p.y, 12);
-      g.lineStyle(2, 0x78350f, 0.9);
-      g.strokeCircle(p.x, p.y, 12);
+
+    for (let i = 0; i < 6; i++) {
+      const a = (Math.PI / 3) * i - Math.PI / 2;
+      rack.push({
+        dx: Math.cos(a) * ring1Dist,
+        dy: Math.sin(a) * ring1Dist,
+        kind: i % 2 === 0 ? 'white' : 'black'
+      });
     }
+
+    const outerAngles = [-Math.PI / 2, 0, Math.PI / 2, Math.PI];
+    outerAngles.forEach((a, idx) => {
+      rack.push({
+        dx: Math.cos(a) * ring2Dist,
+        dy: Math.sin(a) * ring2Dist,
+        kind: idx % 2 === 0 ? 'white' : 'black'
+      });
+    });
+
+    rack.forEach((item, idx) => {
+      const body: CarromBody = {
+        id: `coin_${idx}`,
+        kind: item.kind,
+        x: this.bx + item.dx,
+        y: this.by + item.dy,
+        vx: 0,
+        vy: 0,
+        radius: this.coinRadius,
+        mass: 1.0,
+        pocketed: false,
+        pocketing: false
+      };
+      this.bodies.push(body);
+      const tex =
+        item.kind === 'queen' ? 'coin_queen' : item.kind === 'white' ? 'coin_white' : 'coin_black';
+      this.registerPieceVisual(body, tex, 16.4, 46);
+    });
+
+    // Striker
+    this.strikerBody = {
+      id: 'striker',
+      kind: 'striker',
+      x: this.bx,
+      y: this.by + this.baselineDy,
+      vx: 0,
+      vy: 0,
+      radius: this.strikerRadius,
+      mass: 1.6,
+      pocketed: false,
+      pocketing: false
+    };
+    this.bodies.push(this.strikerBody);
+    const strikerTex = this.textures.exists('striker') ? 'striker' : 'carrom_striker';
+    this.registerPieceVisual(this.strikerBody, strikerTex, 21.0, 50);
   }
 
-  private createSidePanels(): void {
-    this.add.rectangle(94, 114, 148, 112, 0x1a1a2e, 0.85).setStrokeStyle(2, 0xf4d58d);
-    this.add
-      .text(94, 72, 'SCOREBOARD', {
-        fontFamily: 'Courier New, monospace',
-        fontSize: '12px',
-        fontStyle: 'bold',
-        color: '#f4d58d'
-      })
-      .setOrigin(0.5);
+  private registerPieceVisual(body: CarromBody, tex: string, displaySize: number, depth: number): void {
+    const shadow = this.add
+      .ellipse(body.x + 1.5, body.y + 2, displaySize * 0.88, displaySize * 0.72, 0x000000, 0.32)
+      .setDepth(depth - 1);
+    const sprite = this.add.image(body.x, body.y, tex).setDisplaySize(displaySize, displaySize).setDepth(depth);
+    this.visuals.set(body.id, { body, sprite, shadow, baseDisplaySize: displaySize });
+  }
 
-    this.scoreLabel = this.add
-      .text(94, 118, `${SPEAKER_ME.toUpperCase()}: 0\n${SPEAKER_GF.toUpperCase()}: 0\n\nROUND: 1/3`, {
+  private createSidePanelsAndControls(): void {
+    const beerKey = this.textures.exists('beer_mug') ? 'beer_mug' : 'beer_mug';
+
+    // === LEFT PANEL: P1 (ME) + SCOREBOARD + CHEERS / AUTO TOGGLE ===
+    this.myCardBorder = this.add.rectangle(92, 92, 164, 114, 0x1a1a2e, 0.92).setStrokeStyle(2, 0x3b82f6).setDepth(80);
+    this.add.rectangle(46, 80, 56, 56, 0x3b2820).setStrokeStyle(2, 0xc89f68).setDepth(81);
+    this.myPortrait = this.add.image(46, 80, 'me_happy').setDisplaySize(52, 52).setDepth(82);
+
+    this.myTurnTag = this.add
+      .text(122, 52, `${SPEAKER_ME.toUpperCase()} (WHITE)`, {
         fontFamily: 'Courier New, monospace',
-        fontSize: '11px',
+        fontSize: '10px',
+        fontStyle: 'bold',
+        color: '#93c5fd'
+      })
+      .setOrigin(0.5)
+      .setDepth(82);
+
+    this.myCoinsText = this.add
+      .text(122, 72, 'Coins: 5/5\nPts: 0', {
+        fontFamily: 'Courier New, monospace',
+        fontSize: '10px',
+        fontStyle: 'bold',
+        color: '#fff6e5',
+        align: 'center'
+      })
+      .setOrigin(0.5)
+      .setDepth(82);
+
+    this.myDrunkText = this.add
+      .text(122, 102, 'Sober', {
+        fontFamily: 'Courier New, monospace',
+        fontSize: '9px',
+        fontStyle: 'bold',
+        color: '#a7f3d0'
+      })
+      .setOrigin(0.5)
+      .setDepth(82);
+
+    for (let i = 0; i < 3; i++) {
+      const mug = this.add
+        .image(34 + i * 24, 128, beerKey)
+        .setDisplaySize(18, 20)
+        .setAlpha(0.2)
+        .setDepth(82);
+      this.myBeerIcons.push(mug);
+    }
+
+    // Score & Round Summary Box
+    this.add.rectangle(92, 188, 164, 62, 0x1a1a2e, 0.9).setStrokeStyle(2, 0xf4d58d).setDepth(80);
+    this.scoreBoardText = this.add
+      .text(92, 188, '', {
+        fontFamily: 'Courier New, monospace',
+        fontSize: '10px',
         fontStyle: 'bold',
         color: '#fff6e5',
         align: 'center',
-        lineSpacing: 4
-      })
-      .setOrigin(0.5);
-
-    this.add.rectangle(546, 114, 148, 112, 0x1a1a2e, 0.85).setStrokeStyle(2, 0xfbbf24);
-    this.beerBtn = this.add.container(546, 94);
-    const mug = this.add.image(-36, 0, 'beer_mug').setDisplaySize(26, 28);
-    const btnTxt = this.add
-      .text(14, 0, 'SIP BEER\n(B Key)', {
-        fontFamily: 'Courier New, monospace',
-        fontSize: '11px',
-        fontStyle: 'bold',
-        color: '#fde047',
-        align: 'center'
-      })
-      .setOrigin(0.5);
-    const hitArea = this.add.rectangle(0, 0, 134, 42, 0xfbbf24, 0.14).setStrokeStyle(1, 0xfbbf24);
-    hitArea.setInteractive({ useHandCursor: true });
-    hitArea.on('pointerdown', () => {
-      if (this.phase === 'player_aim') {
-        this.sipBeer();
-      }
-    });
-    this.beerBtn.add([hitArea, mug, btnTxt]);
-
-    this.beerLabel = this.add
-      .text(546, 142, 'Sips: 0\nAim: Steady', {
-        fontFamily: 'Courier New, monospace',
-        fontSize: '10px',
-        color: '#a7f3d0',
-        align: 'center'
-      })
-      .setOrigin(0.5);
-
-    this.hintText = this.add
-      .text(320, 42, '', {
-        fontFamily: 'Courier New, monospace',
-        fontSize: '11px',
-        fontStyle: 'bold',
-        color: '#fde047',
-        backgroundColor: '#1a1a2ecc',
-        padding: { x: 8, y: 3 }
+        lineSpacing: 3
       })
       .setOrigin(0.5)
-      .setDepth(200);
-  }
+      .setDepth(82);
 
-  private spawnCoins(): void {
-    const layout: Array<{ dx: number; dy: number; kind: CoinObj['kind'] }> = [
-      { dx: 0, dy: 0, kind: 'queen' },
-      { dx: 0, dy: -20, kind: 'white' },
-      { dx: 18, dy: -10, kind: 'black' },
-      { dx: 18, dy: 10, kind: 'white' },
-      { dx: 0, dy: 20, kind: 'black' },
-      { dx: -18, dy: 10, kind: 'white' },
-      { dx: -18, dy: -10, kind: 'black' },
-      { dx: -10, dy: -28, kind: 'black' },
-      { dx: 10, dy: 28, kind: 'white' }
-    ];
-
-    for (const item of layout) {
-      const tex =
-        item.kind === 'queen' ? 'coin_queen' : item.kind === 'white' ? 'coin_white' : 'coin_black';
-      const sprite = this.physics.add
-        .image(this.bx + item.dx, this.by + item.dy, tex)
-        .setDisplaySize(16, 16)
-        .setDepth(48);
-      sprite.setCircle(sprite.width * 0.5);
-      sprite.setBounce(0.85);
-      sprite.setDamping(true);
-      sprite.setDrag(0.2);
-      sprite.setMaxVelocity(520);
-      this.coins.push({ sprite, kind: item.kind, pocketed: false });
-    }
-  }
-
-  private setupCollisions(): void {
-    const activeCoins = this.coins.map((c) => c.sprite);
-    this.physics.add.collider(this.striker, activeCoins, () => {
-      SoundFX.clack();
+    // Cheers! Drink Beer button
+    this.cheersBtnBg = this.add
+      .rectangle(92, 246, 164, 34, 0x451a03, 0.95)
+      .setStrokeStyle(2, 0xfbbf24)
+      .setDepth(80)
+      .setInteractive({ useHandCursor: true });
+    this.add.image(28, 246, beerKey).setDisplaySize(20, 22).setDepth(82);
+    this.add
+      .text(102, 246, 'CHEERS! DRINK BEER', {
+        fontFamily: 'Courier New, monospace',
+        fontSize: '10px',
+        fontStyle: 'bold',
+        color: '#fde047'
+      })
+      .setOrigin(0.5)
+      .setDepth(82);
+    this.cheersBtnBg.on('pointerdown', () => {
+      if (this.phase === 'aim') {
+        this.cheersDrinkBeer(true);
+      }
     });
-    this.physics.add.collider(activeCoins, activeCoins, () => {
-      SoundFX.clack();
+
+    // Auto-play Her Turn toggle
+    const autoBg = this.add
+      .rectangle(92, 288, 164, 28, 0x1e293b, 0.95)
+      .setStrokeStyle(2, 0x94a3b8)
+      .setDepth(80)
+      .setInteractive({ useHandCursor: true });
+    this.autoToggleText = this.add
+      .text(92, 288, 'Auto-play Her Turn: OFF', {
+        fontFamily: 'Courier New, monospace',
+        fontSize: '9px',
+        fontStyle: 'bold',
+        color: '#cbd5e1'
+      })
+      .setOrigin(0.5)
+      .setDepth(82);
+    autoBg.on('pointerdown', () => {
+      SoundFX.tap();
+      this.autoPlayHer = !this.autoPlayHer;
+      this.autoToggleText.setText(`Auto-play Her Turn: ${this.autoPlayHer ? 'ON' : 'OFF'}`);
+      this.autoToggleText.setColor(this.autoPlayHer ? '#fde047' : '#cbd5e1');
+      if (this.autoPlayHer && this.activePlayer === 'gf' && this.phase === 'aim') {
+        this.beginAiShotForHer();
+      }
+    });
+
+    this.add
+      .text(92, 330, 'A/D: Slide Striker\n◄/►: Aim | Space: Shoot', {
+        fontFamily: 'Courier New, monospace',
+        fontSize: '9px',
+        color: '#cbd5e1',
+        align: 'center',
+        lineSpacing: 3
+      })
+      .setOrigin(0.5)
+      .setDepth(82);
+
+    // === RIGHT PANEL: P2 (HER) + CONTROL 2 (AIM ROTATE + POWER + STRIKE) ===
+    this.gfCardBorder = this.add.rectangle(548, 92, 164, 114, 0x1a1a2e, 0.92).setStrokeStyle(2, 0xf43f5e).setDepth(80);
+    this.add.rectangle(502, 80, 56, 56, 0x3b2820).setStrokeStyle(2, 0xc89f68).setDepth(81);
+    this.gfPortrait = this.add.image(502, 80, 'gf_smirk').setDisplaySize(52, 52).setDepth(82);
+
+    this.gfTurnTag = this.add
+      .text(578, 52, `${SPEAKER_GF.toUpperCase()} (BLACK)`, {
+        fontFamily: 'Courier New, monospace',
+        fontSize: '10px',
+        fontStyle: 'bold',
+        color: '#fda4af'
+      })
+      .setOrigin(0.5)
+      .setDepth(82);
+
+    this.gfCoinsText = this.add
+      .text(578, 72, 'Coins: 5/5\nPts: 0', {
+        fontFamily: 'Courier New, monospace',
+        fontSize: '10px',
+        fontStyle: 'bold',
+        color: '#fff6e5',
+        align: 'center'
+      })
+      .setOrigin(0.5)
+      .setDepth(82);
+
+    this.gfDrunkText = this.add
+      .text(578, 102, 'Sober', {
+        fontFamily: 'Courier New, monospace',
+        fontSize: '9px',
+        fontStyle: 'bold',
+        color: '#a7f3d0'
+      })
+      .setOrigin(0.5)
+      .setDepth(82);
+
+    for (let i = 0; i < 3; i++) {
+      const mug = this.add
+        .image(490 + i * 24, 128, beerKey)
+        .setDisplaySize(18, 20)
+        .setAlpha(0.2)
+        .setDepth(82);
+      this.gfBeerIcons.push(mug);
+    }
+
+    // Control 2A: Aim Rotate Buttons
+    this.add.rectangle(548, 188, 164, 58, 0x1a1a2e, 0.92).setStrokeStyle(2, 0xc89f68).setDepth(80);
+    this.add
+      .text(548, 168, 'AIM DIRECTION', {
+        fontFamily: 'Courier New, monospace',
+        fontSize: '9px',
+        fontStyle: 'bold',
+        color: '#f4d58d'
+      })
+      .setOrigin(0.5)
+      .setDepth(82);
+
+    this.makeHoldButton(506, 194, 72, 28, '↺ LEFT', 0x334155, 0x93c5fd, () => {
+      this.rotateDirInput = -1;
+    }, () => {
+      if (this.rotateDirInput === -1) this.rotateDirInput = 0;
+    });
+
+    this.makeHoldButton(590, 194, 72, 28, 'RIGHT ↻', 0x334155, 0x93c5fd, () => {
+      this.rotateDirInput = 1;
+    }, () => {
+      if (this.rotateDirInput === 1) this.rotateDirInput = 0;
+    });
+
+    // Control 2B: Power Meter + Hold-to-Charge / Release STRIKE
+    this.add.rectangle(548, 286, 164, 118, 0x1a1a2e, 0.92).setStrokeStyle(2, 0xe84a5f).setDepth(80);
+    this.add
+      .text(548, 238, 'STRIKE POWER', {
+        fontFamily: 'Courier New, monospace',
+        fontSize: '9px',
+        fontStyle: 'bold',
+        color: '#f4d58d'
+      })
+      .setOrigin(0.5)
+      .setDepth(82);
+
+    this.add.rectangle(548, 256, 144, 14, 0x0f172a).setStrokeStyle(1, 0x64748b).setDepth(81);
+    this.powerBarFill = this.add.rectangle(478, 256, 84, 10, 0x22c55e).setOrigin(0, 0.5).setDepth(82);
+    this.powerPctText = this.add
+      .text(548, 273, 'HOLD TO CHARGE', {
+        fontFamily: 'Courier New, monospace',
+        fontSize: '9px',
+        fontStyle: 'bold',
+        color: '#fde047'
+      })
+      .setOrigin(0.5)
+      .setDepth(82);
+
+    this.strikeBtnBg = this.add
+      .rectangle(548, 314, 144, 44, 0xe84a5f, 0.95)
+      .setStrokeStyle(3, 0xfff6e5)
+      .setDepth(82)
+      .setInteractive({ useHandCursor: true });
+    this.strikeBtnLabel = this.add
+      .text(548, 314, 'HOLD TO STRIKE!', {
+        fontFamily: 'Courier New, monospace',
+        fontSize: '12px',
+        fontStyle: 'bold',
+        color: '#fff6e5'
+      })
+      .setOrigin(0.5)
+      .setDepth(83);
+
+    this.strikeBtnBg.on('pointerdown', () => {
+      this.beginChargeStrike();
+    });
+    this.strikeBtnBg.on('pointerup', () => {
+      this.releaseChargeStrike();
+    });
+    this.strikeBtnBg.on('pointerout', () => {
+      if (this.isCharging && !this.spaceCharging) {
+        this.releaseChargeStrike();
+      }
+    });
+
+    // === BOTTOM CENTER: CONTROL 1 — STRIKER BASELINE SLIDER + < > NUDGE ===
+    this.add.rectangle(320, 332, 266, 44, 0x1a1a2e, 0.94).setStrokeStyle(2, 0xf4d58d).setDepth(80);
+    this.add
+      .text(320, 317, 'MOVE STRIKER ON BASELINE', {
+        fontFamily: 'Courier New, monospace',
+        fontSize: '9px',
+        fontStyle: 'bold',
+        color: '#f4d58d'
+      })
+      .setOrigin(0.5)
+      .setDepth(82);
+
+    this.makeHoldButton(212, 335, 34, 24, '<', 0x3b2820, 0xf4d58d, () => {
+      this.slideDirInput = -1;
+    }, () => {
+      if (this.slideDirInput === -1) this.slideDirInput = 0;
+    });
+
+    this.makeHoldButton(428, 335, 34, 24, '>', 0x3b2820, 0xf4d58d, () => {
+      this.slideDirInput = 1;
+    }, () => {
+      if (this.slideDirInput === 1) this.slideDirInput = 0;
+    });
+
+    const track = this.add
+      .rectangle(this.sliderTrackX, this.sliderTrackY + 3, this.sliderTrackW, 8, 0x334155)
+      .setStrokeStyle(1, 0xc89f68)
+      .setDepth(82)
+      .setInteractive({ useHandCursor: true });
+    this.sliderKnob = this.add
+      .circle(this.sliderTrackX, this.sliderTrackY + 3, 9, 0xfde047)
+      .setStrokeStyle(2, 0x5c3d2e)
+      .setDepth(84);
+
+    const setFromSliderPointer = (pointer: Phaser.Input.Pointer) => {
+      if (this.phase !== 'aim') return;
+      const wp = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
+      const norm = Phaser.Math.Clamp((wp.x - this.sliderTrackX) / (this.sliderTrackW / 2), -1, 1);
+      this.setStrikerPositionNorm(norm);
+    };
+    track.on('pointerdown', (p: Phaser.Input.Pointer) => setFromSliderPointer(p));
+    track.on('pointermove', (p: Phaser.Input.Pointer) => {
+      if (p.isDown) setFromSliderPointer(p);
+    });
+
+    // Top Turn / Hint Banners
+    this.turnBanner = this.add
+      .text(320, 34, '', {
+        fontFamily: 'Courier New, monospace',
+        fontSize: '10px',
+        fontStyle: 'bold',
+        color: '#1a1a2e',
+        backgroundColor: '#f4d58d',
+        padding: { x: 8, y: 2 }
+      })
+      .setOrigin(0.5)
+      .setDepth(120);
+
+    this.hintBanner = this.add
+      .text(320, 300, '', {
+        fontFamily: 'Courier New, monospace',
+        fontSize: '9px',
+        fontStyle: 'bold',
+        color: '#fde047',
+        backgroundColor: '#1a1a2edd',
+        padding: { x: 6, y: 2 }
+      })
+      .setOrigin(0.5)
+      .setDepth(120);
+  }
+
+  private makeHoldButton(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    label: string,
+    fill: number,
+    stroke: number,
+    onDown: () => void,
+    onUp: () => void
+  ): void {
+    const bg = this.add
+      .rectangle(x, y, w, h, fill)
+      .setStrokeStyle(2, stroke)
+      .setDepth(82)
+      .setInteractive({ useHandCursor: true });
+    this.add
+      .text(x, y, label, {
+        fontFamily: 'Courier New, monospace',
+        fontSize: '10px',
+        fontStyle: 'bold',
+        color: '#fff6e5'
+      })
+      .setOrigin(0.5)
+      .setDepth(83);
+
+    bg.on('pointerdown', () => {
+      bg.setScale(0.95);
+      onDown();
+    });
+    const release = () => {
+      bg.setScale(1);
+      onUp();
+    };
+    bg.on('pointerup', release);
+    bg.on('pointerout', release);
+  }
+
+  private setupKeyboardControls(): void {
+    const kb = this.input.keyboard;
+    if (!kb) return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (this.dialogue.isActive() || this.phase !== 'aim') return;
+      if (e.code === 'KeyA') this.keyADown = true;
+      else if (e.code === 'KeyD') this.keyDDown = true;
+      else if (e.code === 'ArrowLeft') this.keyLeftDown = true;
+      else if (e.code === 'ArrowRight') this.keyRightDown = true;
+      else if (e.code === 'Space' && !e.repeat) {
+        e.preventDefault();
+        this.spaceCharging = true;
+        this.beginChargeStrike();
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'KeyA') this.keyADown = false;
+      else if (e.code === 'KeyD') this.keyDDown = false;
+      else if (e.code === 'ArrowLeft') this.keyLeftDown = false;
+      else if (e.code === 'ArrowRight') this.keyRightDown = false;
+      else if (e.code === 'Space' && this.spaceCharging) {
+        e.preventDefault();
+        this.spaceCharging = false;
+        this.releaseChargeStrike();
+      }
+    };
+
+    kb.on('keydown', onKeyDown);
+    kb.on('keyup', onKeyUp);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      kb.off('keydown', onKeyDown);
+      kb.off('keyup', onKeyUp);
     });
   }
 
   private setupBoardPointerDrag(): void {
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-      const cam = this.cameras.main;
-      const hudX = pointer.x / cam.zoomX;
-      const hudY = pointer.y / cam.zoomY;
-      if (this.phase !== 'player_aim' || this.controls.isPointOverControls(hudX, hudY)) return;
-      const wp = cam.getWorldPoint(pointer.x, pointer.y);
-      if (
-        Math.abs(wp.x - this.bx) <= this.halfBoard + 10 &&
-        Math.abs(wp.y - this.by) <= this.halfBoard + 10
-      ) {
-        this.isDraggingAim = true;
-        this.dragStart = { x: wp.x, y: wp.y };
-        if (wp.y > this.by + 45) {
-          this.striker.x = Phaser.Math.Clamp(wp.x, this.bx - 70, this.bx + 70);
-        }
+      if (this.phase !== 'aim') return;
+      const wp = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
+      const half = this.boardSize / 2;
+      if (Math.abs(wp.x - this.bx) <= half && Math.abs(wp.y - this.by) <= half) {
+        this.isBoardDragging = true;
+        this.updateAimFromPointer(wp.x, wp.y);
       }
     });
 
     this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
-      if (!this.isDraggingAim || !this.dragStart || this.phase !== 'player_aim') return;
+      if (!this.isBoardDragging || this.phase !== 'aim') return;
       const wp = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
-      const dx = this.striker.x - wp.x;
-      const dy = this.striker.y - wp.y;
-      if (Math.hypot(dx, dy) > 8) {
-        this.aimAngle = Math.atan2(dy, dx);
-      }
+      this.updateAimFromPointer(wp.x, wp.y);
     });
 
     this.input.on('pointerup', (pointer: Phaser.Input.Pointer) => {
-      if (!this.isDraggingAim || !this.dragStart || this.phase !== 'player_aim') {
-        this.isDraggingAim = false;
+      if (!this.isBoardDragging || this.phase !== 'aim') {
+        this.isBoardDragging = false;
         return;
       }
       const wp = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
-      const dist = Phaser.Math.Distance.Between(this.striker.x, this.striker.y, wp.x, wp.y);
-      this.isDraggingAim = false;
-      if (dist > 16) {
-        this.firePlayerStriker(Phaser.Math.Clamp(dist * 4.5, 220, 480));
+      const dist = Phaser.Math.Distance.Between(this.strikerBody.x, this.strikerBody.y, wp.x, wp.y);
+      this.isBoardDragging = false;
+      // Pull-back slingshot shoot if user dragged noticeably away from striker
+      if (dist > 22 && !this.strikerOverlapBlocked) {
+        const power = Phaser.Math.Clamp((dist - 16) / 95, 0.25, 1.0);
+        this.fireActiveStriker(power);
       }
     });
   }
 
-  private sipBeer(): void {
-    this.beerSips = Math.min(5, this.beerSips + 1);
-    SoundFX.sip();
-    const msgs = [
-      'Aim: Mildly Optimistic',
-      'Aim: Cozy Wobble',
-      'Aim: Confidence +50%',
-      'Aim: Physics Optional',
-      'Aim: Double Vision!'
-    ];
-    this.beerLabel.setText(`Sips: ${this.beerSips}\n${msgs[this.beerSips - 1]}`);
-    this.beerLabel.setColor(this.beerSips >= 3 ? '#fca5a5' : '#fde047');
-    this.hintText.setText('*Glug!* Board tilt increased!');
-    this.dialogue.showBanter(CH2_BANTER.beerSip, 2800);
+  private updateAimFromPointer(wx: number, wy: number): void {
+    const dx = this.strikerBody.x - wx;
+    const dy = this.strikerBody.y - wy;
+    if (Math.hypot(dx, dy) > 10) {
+      this.aimAngle = this.clampAimForActivePlayer(Math.atan2(dy, dx));
+    }
   }
 
-  private startPlayerTurn(): void {
-    this.phase = 'player_aim';
-    this.pocketedThisShot = 0;
-    this.controls.show();
-    this.striker.setVelocity(0, 0);
-    this.striker.setPosition(this.bx, this.by + 74);
-    this.striker.setVisible(true);
-    this.aimAngle = -Math.PI / 2;
-    this.hintText.setText('YOUR TURN: Aim & Press A (or Drag Board) to Flick!');
-    this.updateScoreDisplay();
+  private clampAimForActivePlayer(rawAngle: number): number {
+    // Allow forward/angled shots primarily toward the center board, plus shallow back-cuts
+    if (this.activePlayer === 'me') {
+      // Bottom baseline: mostly upward (-PI to 0)
+      let a = Phaser.Math.Angle.Wrap(rawAngle);
+      if (a > 0.22 && a < Math.PI - 0.22) {
+        a = a < Math.PI / 2 ? 0.22 : -Math.PI + 0.22;
+      }
+      return a;
+    }
+    // Top baseline: mostly downward (0 to PI)
+    let a = Phaser.Math.Angle.Wrap(rawAngle);
+    if (a < -0.22 && a > -Math.PI + 0.22) {
+      a = a > -Math.PI / 2 ? -0.22 : Math.PI - 0.22;
+    }
+    return a;
+  }
+
+  private setStrikerPositionNorm(norm: number): void {
+    this.strikerSliderNorm = Phaser.Math.Clamp(norm, -1, 1);
+    const sx = this.bx + this.strikerSliderNorm * this.baselineHalfW;
+    const sy = this.activePlayer === 'me' ? this.by + this.baselineDy : this.by - this.baselineDy;
+    this.strikerBody.x = sx;
+    this.strikerBody.y = sy;
+    this.sliderKnob.setX(this.sliderTrackX + this.strikerSliderNorm * (this.sliderTrackW / 2));
+
+    const coins = this.bodies.filter((b) => b.kind !== 'striker');
+    this.strikerOverlapBlocked = isStrikerOverlappingCoin(sx, sy, this.strikerRadius, coins);
+
+    const vis = this.visuals.get('striker');
+    if (vis) {
+      if (this.strikerOverlapBlocked) {
+        vis.sprite.setTint(0xef4444);
+        this.hintBanner.setText('OVERLAPPING COIN! Slide striker to a clear spot!').setColor('#fca5a5');
+      } else {
+        vis.sprite.clearTint();
+        this.hintBanner.setText(
+          this.activePlayer === 'me'
+            ? 'YOUR TURN: Slide striker, aim, hold STRIKE!'
+            : 'HER TURN: Slide striker, aim, hold STRIKE!'
+        ).setColor('#fde047');
+      }
+    }
+  }
+
+  private startTurn(player: ActivePlayer): void {
+    this.activePlayer = player;
+    this.pocketedOwnThisShot = 0;
+    this.scratchedThisShot = false;
+    this.isCharging = false;
+    this.chargePhase = 0;
+    this.chargeDir = 1;
+    this.spaceCharging = false;
+
+    // Reset striker onto active player's baseline
+    this.strikerBody.pocketed = false;
+    this.strikerBody.pocketing = false;
+    this.strikerBody.pocketProgress = 0;
+    this.strikerBody.vx = 0;
+    this.strikerBody.vy = 0;
+    const vis = this.visuals.get('striker');
+    if (vis) {
+      vis.sprite.setVisible(true).setAlpha(1).setRotation(0).setDisplaySize(vis.baseDisplaySize, vis.baseDisplaySize);
+      vis.shadow.setVisible(true);
+    }
+
+    this.aimAngle = player === 'me' ? -Math.PI / 2 : Math.PI / 2;
+
+    // Auto-find a clear spot near center if center of baseline is blocked
+    const coins = this.bodies.filter((b) => b.kind !== 'striker');
+    const sy = player === 'me' ? this.by + this.baselineDy : this.by - this.baselineDy;
+    let bestNorm = 0;
+    if (isStrikerOverlappingCoin(this.bx, sy, this.strikerRadius, coins)) {
+      for (let step = 0.12; step <= 1.0; step += 0.12) {
+        if (!isStrikerOverlappingCoin(this.bx + step * this.baselineHalfW, sy, this.strikerRadius, coins)) {
+          bestNorm = step;
+          break;
+        }
+        if (!isStrikerOverlappingCoin(this.bx - step * this.baselineHalfW, sy, this.strikerRadius, coins)) {
+          bestNorm = -step;
+          break;
+        }
+      }
+    }
+    this.setStrikerPositionNorm(bestNorm);
+
+    this.phase = 'aim';
+    this.refreshHud();
 
     if (this.round >= 3 && !this.firedLateBanter) {
       this.firedLateBanter = true;
-      this.dialogue.showBanter(CH2_BANTER.lateMatch, 3200);
+      this.dialogue.showBanter(CH2_BANTER.lateMatch, 3000);
+    }
+
+    if (player === 'gf' && this.autoPlayHer) {
+      this.beginAiShotForHer();
     }
   }
 
-  private firePlayerStriker(speed = 410): void {
-    const wobbleOffset = Math.sin(this.time.now * 0.005) * (this.beerSips * 0.075);
-    const finalAngle = this.aimAngle + wobbleOffset;
-    this.striker.setVelocity(Math.cos(finalAngle) * speed, Math.sin(finalAngle) * speed);
-    this.phase = 'player_shot';
-    this.pocketedThisShot = 0;
-    this.shotTimer = 2.6;
+  private beginAiShotForHer(): void {
+    this.phase = 'ai_thinking';
     this.aimGraphics.clear();
-    SoundFX.clack();
-    this.hintText.setText('Striker away!');
+    this.hintBanner.setText('HER TURN (AUTO): Lining up a surgical Carrom Shark shot...').setColor('#fda4af');
+    this.refreshHud();
 
-    // Quick step lean on Me sprite
-    this.tweens.add({
-      targets: this.meSprite,
-      x: this.meBasePos.x + 8,
-      duration: 120,
-      yoyo: true
+    const blackCoins = this.bodies.filter((b) => b.kind === 'black' && !b.pocketed && !b.pocketing);
+    const queen = this.bodies.find((b) => b.kind === 'queen' && !b.pocketed && !b.pocketing);
+    const targets = blackCoins.length > 0 ? blackCoins : queen ? [queen] : [];
+
+    let bestAngle = Math.PI / 2;
+    let bestNorm = 0;
+    let bestScore = Infinity;
+
+    const coins = this.bodies.filter((b) => b.kind !== 'striker');
+    const sy = this.by - this.baselineDy;
+
+    for (const target of targets) {
+      for (const pocket of this.boardBounds.pockets) {
+        const toPocketAngle = Math.atan2(pocket.y - target.y, pocket.x - target.x);
+        const ghostX = target.x - Math.cos(toPocketAngle) * (this.coinRadius + this.strikerRadius - 1);
+        const ghostY = target.y - Math.sin(toPocketAngle) * (this.coinRadius + this.strikerRadius - 1);
+
+        // Pick a clear striker X on top baseline aligned nicely with ghost ball
+        const idealNorm = Phaser.Math.Clamp((ghostX - this.bx) / this.baselineHalfW, -0.9, 0.9);
+        const sx = this.bx + idealNorm * this.baselineHalfW;
+        if (isStrikerOverlappingCoin(sx, sy, this.strikerRadius, coins)) continue;
+
+        const shotAngle = Math.atan2(ghostY - sy, ghostX - sx);
+        const cutAngle = Math.abs(Phaser.Math.Angle.Wrap(shotAngle - toPocketAngle));
+        const dist = Math.hypot(ghostX - sx, ghostY - sy) + Math.hypot(pocket.x - target.x, pocket.y - target.y);
+        const evalCost = cutAngle * 140 + dist * 0.4;
+        if (evalCost < bestScore && cutAngle < 1.25) {
+          bestScore = evalCost;
+          bestAngle = shotAngle;
+          bestNorm = idealNorm;
+        }
+      }
+    }
+
+    this.setStrikerPositionNorm(bestNorm);
+    this.aimAngle = bestAngle;
+
+    this.time.delayedCall(750, () => {
+      if (this.phase !== 'ai_thinking') return;
+      this.fireActiveStriker(0.78);
     });
   }
 
-  private startAiTurn(): void {
-    const remaining = this.coins.filter((c) => !c.pocketed);
-    if (remaining.length === 0) {
-      this.endMatch();
+  private beginChargeStrike(): void {
+    if (this.phase !== 'aim' || this.strikerOverlapBlocked) {
+      if (this.strikerOverlapBlocked) SoundFX.bump();
+      return;
+    }
+    this.isCharging = true;
+    this.chargePhase = 0.15;
+    this.chargeDir = 1;
+    this.strikeBtnBg.setFillStyle(0xfbbf24, 1);
+    this.strikeBtnLabel.setText('RELEASE TO SHOOT!').setColor('#1a1a2e');
+  }
+
+  private releaseChargeStrike(): void {
+    if (!this.isCharging || this.phase !== 'aim') return;
+    this.isCharging = false;
+    this.strikeBtnBg.setFillStyle(0xe84a5f, 0.95);
+    this.strikeBtnLabel.setText('HOLD TO STRIKE!').setColor('#fff6e5');
+    if (this.strikerOverlapBlocked) return;
+    const power = Phaser.Math.Clamp(0.22 + this.chargePhase * 0.78, 0.22, 1.0);
+    this.fireActiveStriker(power);
+  }
+
+  private getMySwayAngle(timeMs: number): number {
+    if (this.activePlayer !== 'me' || this.myDrunkLevel === 0) return 0;
+    const degAmp = [0, 4.5, 9.5, 16.0][this.myDrunkLevel] ?? 16;
+    const speed = [0, 0.0032, 0.0046, 0.0062][this.myDrunkLevel] ?? 0.006;
+    return Phaser.Math.DegToRad(degAmp) * Math.sin(timeMs * speed);
+  }
+
+  private fireActiveStriker(powerNorm: number): void {
+    let finalAngle = this.aimAngle;
+    let finalPower = powerNorm;
+
+    if (this.activePlayer === 'me') {
+      // Progressive Asymmetric Drunk Mechanics: ONLY MY aim breaks!
+      const sway = this.getMySwayAngle(this.time.now);
+      const jitterDeg = [2, 6, 12, 20][this.myDrunkLevel] ?? 20;
+      const powerJitter = [0.04, 0.1, 0.18, 0.26][this.myDrunkLevel] ?? 0.26;
+      const randAngle = Phaser.Math.DegToRad((Math.random() * 2 - 1) * jitterDeg);
+      const randPower = 1 + (Math.random() * 2 - 1) * powerJitter;
+      finalAngle += sway + randAngle;
+      finalPower = Phaser.Math.Clamp(powerNorm * randPower, 0.2, 1.08);
+    } else {
+      // Her Turn: laser-focused Carrom Shark regardless of beer count!
+      finalAngle += Phaser.Math.DegToRad((Math.random() * 2 - 1) * 0.6);
+    }
+
+    const launchSpeed = 240 + finalPower * 380;
+    this.strikerBody.vx = Math.cos(finalAngle) * launchSpeed;
+    this.strikerBody.vy = Math.sin(finalAngle) * launchSpeed;
+
+    this.phase = 'shot';
+    this.pocketedOwnThisShot = 0;
+    this.scratchedThisShot = false;
+    this.aimGraphics.clear();
+    SoundFX.clack();
+    this.hintBanner.setText('Striker away!').setColor('#93c5fd');
+  }
+
+  private cheersDrinkBeer(fromButton: boolean): void {
+    if (this.myDrunkLevel >= 3 && this.herDrunkLevel >= 3) {
+      if (fromButton) {
+        SoundFX.tap();
+        this.hintBanner.setText('Max tipsy reached! Focus on the board!').setColor('#fca5a5');
+      }
       return;
     }
 
-    this.phase = 'ai_aim';
-    this.pocketedThisShot = 0;
-    this.controls.hide();
-    this.striker.setVelocity(0, 0);
-    this.striker.setPosition(this.bx + Phaser.Math.Between(-45, 45), this.by - 74);
-    this.striker.setVisible(true);
-    this.hintText.setText('HER TURN: Beer in one hand, striker in the other...');
+    this.myDrunkLevel = Math.min(3, this.myDrunkLevel + 1);
+    this.herDrunkLevel = Math.min(3, this.herDrunkLevel + 1);
+    if (fromButton) {
+      SoundFX.sip();
+      this.hintBanner.setText('*Cheers!* Both drank! Why is ONLY my aim swaying?!').setColor('#fde047');
+      if (this.myDrunkLevel >= 3) {
+        this.dialogue.showBanter(CH2_BANTER.beerSipHeavy, 2600);
+      } else if (this.herDrunkLevel === 1) {
+        this.dialogue.showBanter(CH2_BANTER.gfTipsy, 2400);
+      } else if (this.herDrunkLevel === 2) {
+        this.dialogue.showBanter(CH2_BANTER.gfDrunkMid, 2400);
+      } else {
+        this.dialogue.showBanter(CH2_BANTER.beerSip, 2400);
+      }
+    }
+    this.refreshHud();
+  }
 
-    const targetCoin = Phaser.Utils.Array.GetRandom(remaining);
-    const nearestPocket = this.pockets.reduce((best, p) =>
-      Phaser.Math.Distance.Between(targetCoin.sprite.x, targetCoin.sprite.y, p.x, p.y) <
-      Phaser.Math.Distance.Between(targetCoin.sprite.x, targetCoin.sprite.y, best.x, best.y)
-        ? p
-        : best
+  private refreshHud(): void {
+    const whiteLeft = this.bodies.filter((b) => b.kind === 'white' && !b.pocketed && !b.pocketing).length;
+    const blackLeft = this.bodies.filter((b) => b.kind === 'black' && !b.pocketed && !b.pocketing).length;
+    const queenLeft = this.bodies.some((b) => b.kind === 'queen' && !b.pocketed && !b.pocketing);
+
+    const myPortKey = DRUNK_ME_PORTRAITS[this.myDrunkLevel] ?? 'me_happy';
+    if (this.textures.exists(myPortKey)) {
+      this.myPortrait.setTexture(myPortKey).setDisplaySize(52, 52);
+    }
+
+    // Her portrait flashes carrom_focused when it's her turn & aiming!
+    let gfPortKey = DRUNK_GF_PORTRAITS[this.herDrunkLevel] ?? 'gf_smirk';
+    if (this.activePlayer === 'gf' && (this.phase === 'aim' || this.phase === 'ai_thinking') && this.textures.exists('gf_carrom_focused')) {
+      gfPortKey = 'gf_carrom_focused';
+    }
+    if (this.textures.exists(gfPortKey)) {
+      this.gfPortrait.setTexture(gfPortKey).setDisplaySize(52, 52);
+    }
+
+    this.myCoinsText.setText(`White: ${COINS_PER_SIDE - whiteLeft}/${COINS_PER_SIDE}\nPts: ${this.myScore}`);
+    this.gfCoinsText.setText(`Black: ${COINS_PER_SIDE - blackLeft}/${COINS_PER_SIDE}\nPts: ${this.gfScore}`);
+
+    this.myDrunkText
+      .setText(`Beer: ${DRUNK_LABELS[this.myDrunkLevel]}`)
+      .setColor(this.myDrunkLevel >= 2 ? '#fca5a5' : this.myDrunkLevel === 1 ? '#fde047' : '#a7f3d0');
+    this.gfDrunkText
+      .setText(`Beer: ${DRUNK_LABELS[this.herDrunkLevel]}`)
+      .setColor(this.herDrunkLevel >= 2 ? '#fda4af' : this.herDrunkLevel === 1 ? '#fde047' : '#a7f3d0');
+
+    this.myBeerIcons.forEach((m, idx) => m.setAlpha(idx < this.myDrunkLevel ? 1 : 0.18));
+    this.gfBeerIcons.forEach((m, idx) => m.setAlpha(idx < this.herDrunkLevel ? 1 : 0.18));
+
+    this.myCardBorder.setStrokeStyle(this.activePlayer === 'me' ? 3 : 2, this.activePlayer === 'me' ? 0xfde047 : 0x3b82f6);
+    this.gfCardBorder.setStrokeStyle(this.activePlayer === 'gf' ? 3 : 2, this.activePlayer === 'gf' ? 0xfde047 : 0xf43f5e);
+    this.myTurnTag.setColor(this.activePlayer === 'me' ? '#fde047' : '#93c5fd');
+    this.gfTurnTag.setColor(this.activePlayer === 'gf' ? '#fde047' : '#fda4af');
+
+    this.turnBanner.setText(
+      this.activePlayer === 'me' ? '▶ P1: MY TURN (WHITE) ◀' : '▶ P2: HER TURN (BLACK) ◀'
     );
+    this.turnBanner.setBackgroundColor(this.activePlayer === 'me' ? '#93c5fd' : '#fda4af');
 
-    const toPocketAngle = Phaser.Math.Angle.Between(
-      targetCoin.sprite.x,
-      targetCoin.sprite.y,
-      nearestPocket.x,
-      nearestPocket.y
+    this.scoreBoardText.setText(
+      `${SPEAKER_ME.toUpperCase()} ${this.myScore} - ${this.gfScore} ${SPEAKER_GF.toUpperCase()}\nROUND ${Math.min(this.round, MAX_ROUNDS)}/${MAX_ROUNDS}\nQUEEN: ${queenLeft ? 'ON BOARD' : 'CLAIMED'}`
     );
-    const impactX = targetCoin.sprite.x - Math.cos(toPocketAngle) * 16;
-    const impactY = targetCoin.sprite.y - Math.sin(toPocketAngle) * 16;
-    const shotAngle = Phaser.Math.Angle.Between(this.striker.x, this.striker.y, impactX, impactY);
+    this.setHeaderStatus(
+      `${SPEAKER_ME.toUpperCase()} ${this.myScore} - ${this.gfScore} ${SPEAKER_GF.toUpperCase()} | RND ${Math.min(this.round, MAX_ROUNDS)}/${MAX_ROUNDS}`
+    );
+  }
 
-    this.time.delayedCall(700, () => {
-      if (this.phase !== 'ai_aim') return;
-      SoundFX.clack();
-      this.tweens.add({
-        targets: this.gfSprite,
-        x: this.gfBasePos.x - 8,
-        duration: 120,
-        yoyo: true
-      });
-      this.striker.setVelocity(Math.cos(shotAngle) * 470, Math.sin(shotAngle) * 470);
-      this.phase = 'ai_shot';
-      this.shotTimer = 2.4;
+  private handlePocketedBody(body: CarromBody): void {
+    if (body.kind === 'striker') {
+      this.scratchedThisShot = true;
+      SoundFX.bump();
+      this.dialogue.showBanter(CH2_BANTER.scratch, 2200);
+      this.spawnPocketText(body.pocketX ?? this.bx, body.pocketY ?? this.by, 'SCRATCH!', '#fca5a5');
+      return;
+    }
 
-      // Carrom Shark assist if needed
-      this.time.delayedCall(950, () => {
-        if (this.phase !== 'ai_shot') return;
-        const stillLeft = this.coins.filter((c) => !c.pocketed);
-        if (stillLeft.length > 0 && Math.random() < 0.78) {
-          const victim = stillLeft[0];
-          const p = this.pockets[0];
-          const a = Phaser.Math.Angle.Between(victim.sprite.x, victim.sprite.y, p.x, p.y);
-          victim.sprite.setVelocity(Math.cos(a) * 320, Math.sin(a) * 320);
-        }
-      });
+    SoundFX.pocket();
+    const px = body.pocketX ?? this.bx;
+    const py = body.pocketY ?? this.by;
+
+    if (body.kind === 'queen') {
+      const bonus = 2;
+      if (this.activePlayer === 'me') {
+        this.myScore += bonus;
+      } else {
+        this.gfScore += bonus;
+      }
+      this.queenBonusPending = true;
+      this.pocketedOwnThisShot++;
+      this.spawnPocketText(px, py, 'QUEEN +2!', '#fb7185');
+      this.dialogue.showBanter(CH2_BANTER.queenPocket, 2300);
+    } else if (body.kind === 'white') {
+      this.myScore += 1;
+      if (this.activePlayer === 'me') this.pocketedOwnThisShot++;
+      this.spawnPocketText(px, py, '+1 WHITE', '#fde047');
+    } else if (body.kind === 'black') {
+      this.gfScore += 1;
+      if (this.activePlayer === 'gf') this.pocketedOwnThisShot++;
+      this.spawnPocketText(px, py, '+1 BLACK', '#fda4af');
+      if (this.activePlayer === 'gf') {
+        this.dialogue.showBanter(
+          this.herDrunkLevel >= 3 ? CH2_BANTER.gfDrunkMax : CH2_BANTER.aiPocket,
+          2100
+        );
+      }
+    }
+
+    this.refreshHud();
+  }
+
+  private spawnPocketText(x: number, y: number, label: string, color: string): void {
+    const pop = this.add
+      .text(x, y - 8, label, {
+        fontFamily: 'Courier New, monospace',
+        fontSize: '10px',
+        fontStyle: 'bold',
+        color,
+        stroke: '#1a1a2e',
+        strokeThickness: 3
+      })
+      .setOrigin(0.5)
+      .setDepth(140);
+    this.tweens.add({
+      targets: pop,
+      y: y - 30,
+      alpha: 0,
+      duration: 750,
+      onComplete: () => pop.destroy()
     });
   }
 
-  private updateScoreDisplay(): void {
-    this.scoreLabel.setText(
-      `${SPEAKER_ME.toUpperCase()}: ${this.playerScore}\n${SPEAKER_GF.toUpperCase()}: ${this.gfScore}\n\nROUND: ${Math.min(this.round, this.maxRounds)}/${this.maxRounds}`
-    );
-    this.updateHeaderStatus();
+  private syncPieceVisuals(): void {
+    for (const body of this.bodies) {
+      const vis = this.visuals.get(body.id);
+      if (!vis) continue;
+
+      if (body.pocketed) {
+        vis.sprite.setVisible(false);
+        vis.shadow.setVisible(false);
+        continue;
+      }
+
+      vis.sprite.setPosition(body.x, body.y);
+      vis.shadow.setPosition(body.x + 1.5, body.y + 2);
+
+      if (body.pocketing) {
+        const p = body.pocketProgress ?? 0;
+        const scale = Math.max(0.15, 1 - p * 0.85);
+        vis.sprite.setDisplaySize(vis.baseDisplaySize * scale, vis.baseDisplaySize * scale);
+        vis.sprite.setRotation(p * Math.PI * 2.5);
+        vis.sprite.setAlpha(1 - p * 0.7);
+        vis.shadow.setVisible(false);
+      } else {
+        vis.sprite.setDisplaySize(vis.baseDisplaySize, vis.baseDisplaySize);
+        vis.sprite.setAlpha(1);
+      }
+    }
   }
 
-  private updateHeaderStatus(): void {
-    this.setHeaderStatus(
-      `${SPEAKER_ME.toUpperCase()} ${this.playerScore} - ${this.gfScore} ${SPEAKER_GF.toUpperCase()} | RND ${Math.min(this.round, this.maxRounds)}/${this.maxRounds}`
-    );
+  private drawAimTrajectory(timeMs: number): void {
+    this.aimGraphics.clear();
+    if (this.phase !== 'aim') return;
+
+    const sway = this.getMySwayAngle(timeMs);
+    const displayAngle = this.aimAngle + sway;
+    const len = 84 + (this.isCharging ? this.chargePhase * 60 : 28);
+    const col = this.strikerOverlapBlocked
+      ? 0xef4444
+      : this.activePlayer === 'me'
+        ? 0xfbbf24
+        : 0xfb7185;
+
+    for (let d = 16; d <= len; d += 11) {
+      const px = this.strikerBody.x + Math.cos(displayAngle) * d;
+      const py = this.strikerBody.y + Math.sin(displayAngle) * d;
+      if (
+        Math.abs(px - this.bx) > this.boardBounds.innerHalf ||
+        Math.abs(py - this.by) > this.boardBounds.innerHalf
+      ) {
+        break;
+      }
+      const alpha = Math.max(0.25, 0.95 - (d / len) * 0.6);
+      this.aimGraphics.fillStyle(col, alpha);
+      this.aimGraphics.fillCircle(px, py, 2.3);
+    }
   }
 
   public update(time: number, deltaMs: number): void {
     const dt = deltaMs / 1000;
 
-    // Beer wobble effect on main camera + subtle sway on Me sprite
-    if (this.beerSips > 0 && this.phase !== 'finished') {
-      const intensity = this.beerSips * 0.008;
+    // Camera drunk wobble ONLY during My Turn (aiming or mid-shot) when myDrunkLevel > 0!
+    const applyDrunkCam =
+      this.phase !== 'finished' &&
+      this.phase !== 'dialogue' &&
+      this.activePlayer === 'me' &&
+      this.myDrunkLevel > 0;
+
+    if (applyDrunkCam) {
+      const intensity = this.myDrunkLevel * 0.0085;
       this.cameras.main.setRotation(Math.sin(time * 0.0028) * intensity);
       this.cameras.main.setScroll(
-        Math.cos(time * 0.0035) * this.beerSips * 1.3,
-        Math.sin(time * 0.0042) * this.beerSips * 1.0
+        Math.cos(time * 0.0036) * this.myDrunkLevel * 1.4,
+        Math.sin(time * 0.0044) * this.myDrunkLevel * 1.1
       );
-      this.meSprite.setRotation(Math.sin(time * 0.004) * this.beerSips * 0.04);
     } else {
       this.cameras.main.setRotation(0);
       this.cameras.main.setScroll(0, 0);
-      this.meSprite.setRotation(0);
     }
 
-    this.constrainBodyToBoard(this.striker, 11);
-    for (const c of this.coins) {
-      if (!c.pocketed) {
-        this.constrainBodyToBoard(c.sprite, 8);
-        this.checkPocket(c);
+    if (this.phase === 'aim') {
+      // Striker baseline slide
+      let slide = this.slideDirInput;
+      if (this.keyADown) slide -= 1;
+      if (this.keyDDown) slide += 1;
+      if (slide !== 0) {
+        this.setStrikerPositionNorm(this.strikerSliderNorm + Phaser.Math.Clamp(slide, -1, 1) * 1.35 * dt);
       }
-    }
 
-    if (this.phase === 'player_aim') {
-      const vec = this.controls.getVector();
-      this.striker.x = Phaser.Math.Clamp(this.striker.x + vec.x * 135 * dt, this.bx - 70, this.bx + 70);
-      this.aimAngle = Phaser.Math.Clamp(this.aimAngle + vec.y * 1.9 * dt, -Math.PI + 0.25, -0.25);
-
-      if (this.controls.consumeJustPressedB()) {
-        this.sipBeer();
+      // Aim angle rotate
+      let rot = this.rotateDirInput;
+      if (this.keyLeftDown) rot -= 1;
+      if (this.keyRightDown) rot += 1;
+      if (rot !== 0) {
+        this.aimAngle = this.clampAimForActivePlayer(this.aimAngle + Phaser.Math.Clamp(rot, -1, 1) * 1.75 * dt);
       }
-      if (this.controls.consumeJustPressedA()) {
-        this.firePlayerStriker(420);
+
+      // Oscillating Power Meter when holding STRIKE
+      if (this.isCharging) {
+        this.chargePhase += this.chargeDir * 1.55 * dt;
+        if (this.chargePhase >= 1) {
+          this.chargePhase = 1;
+          this.chargeDir = -1;
+        } else if (this.chargePhase <= 0) {
+          this.chargePhase = 0;
+          this.chargeDir = 1;
+        }
+        this.powerBarFill.width = 140 * this.chargePhase;
+        this.powerBarFill.setFillStyle(
+          this.chargePhase > 0.78 ? 0xef4444 : this.chargePhase > 0.45 ? 0xfbbf24 : 0x22c55e
+        );
+        this.powerPctText.setText(`POWER: ${Math.round(this.chargePhase * 100)}%`);
       } else {
-        this.drawAimLine(time);
+        this.powerBarFill.width = 140 * this.chargePower;
+        this.powerBarFill.setFillStyle(0x38bdf8);
+        this.powerPctText.setText('HOLD BUTTON OR SPACE');
       }
-    } else if (this.phase === 'player_shot' || this.phase === 'ai_shot') {
-      this.shotTimer -= dt;
-      const strikerSpeed = this.striker.body ? this.striker.body.velocity.length() : 0;
-      const coinsMoving = this.coins.some(
-        (c) => !c.pocketed && c.sprite.body && c.sprite.body.velocity.length() > 14
-      );
 
-      if (this.shotTimer <= 0 || (this.shotTimer < 2.1 && strikerSpeed < 14 && !coinsMoving)) {
-        this.striker.setVelocity(0, 0);
-        for (const c of this.coins) {
-          if (!c.pocketed) c.sprite.setVelocity(0, 0);
-        }
+      this.drawAimTrajectory(time);
+      this.syncPieceVisuals();
+      return;
+    }
 
-        const remaining = this.coins.filter((c) => !c.pocketed).length;
-        if (remaining === 0) {
-          this.endMatch();
-          return;
-        }
+    if (this.phase === 'shot') {
+      const events = stepCarromPhysics(this.bodies, this.boardBounds, dt);
+      if ((events.collisions > 0 || events.wallHits > 0) && time - this.lastClackAt > 45) {
+        this.lastClackAt = time;
+        SoundFX.clack();
+      }
+      for (const pocketed of events.pocketedBodies) {
+        this.handlePocketedBody(pocketed);
+      }
+      this.syncPieceVisuals();
 
-        if (this.phase === 'player_shot') {
-          if (this.pocketedThisShot === 0) {
-            this.dialogue.showBanter(CH2_BANTER.playerMiss, 2400);
-          } else {
-            this.dialogue.showBanter(
-              this.round === 1 ? CH2_BANTER.playerHitMe : CH2_BANTER.playerHitGf,
-              2400
-            );
-          }
-          this.startAiTurn();
-        } else {
-          if (this.round >= this.maxRounds) {
-            this.endMatch();
-          } else {
-            this.round++;
-            this.startPlayerTurn();
-          }
-        }
+      if (!areAnyBodiesMoving(this.bodies)) {
+        this.resolveShotEnd();
       }
     }
   }
 
-  private drawAimLine(time: number): void {
-    this.aimGraphics.clear();
-    const drift = Math.sin(time * 0.005) * (this.beerSips * 0.075);
-    const angle = this.aimAngle + drift;
+  private resolveShotEnd(): void {
+    const whiteLeft = this.bodies.filter((b) => b.kind === 'white' && !b.pocketed).length;
+    const blackLeft = this.bodies.filter((b) => b.kind === 'black' && !b.pocketed).length;
 
-    this.aimGraphics.lineStyle(2, 0xe84a5f, 0.9);
-    for (let d = 18; d <= 90; d += 12) {
-      const px = this.striker.x + Math.cos(angle) * d;
-      const py = this.striker.y + Math.sin(angle) * d;
-      this.aimGraphics.fillStyle(0xe84a5f, 0.9);
-      this.aimGraphics.fillCircle(px, py, 2.5);
-    }
-  }
-
-  private constrainBodyToBoard(sprite: Phaser.Physics.Arcade.Image, radius: number): void {
-    const body = sprite.body as Phaser.Physics.Arcade.Body | null;
-    if (!body) return;
-    const minX = this.bx - this.halfBoard + radius;
-    const maxX = this.bx + this.halfBoard - radius;
-    const minY = this.by - this.halfBoard + radius;
-    const maxY = this.by + this.halfBoard - radius;
-
-    if (sprite.x < minX) {
-      sprite.x = minX;
-      body.velocity.x = Math.abs(body.velocity.x) * 0.85;
-      SoundFX.clack();
-    } else if (sprite.x > maxX) {
-      sprite.x = maxX;
-      body.velocity.x = -Math.abs(body.velocity.x) * 0.85;
-      SoundFX.clack();
+    if (whiteLeft === 0 || blackLeft === 0) {
+      this.endMatch();
+      return;
     }
 
-    if (sprite.y < minY) {
-      sprite.y = minY;
-      body.velocity.y = Math.abs(body.velocity.y) * 0.85;
-      SoundFX.clack();
-    } else if (sprite.y > maxY) {
-      sprite.y = maxY;
-      body.velocity.y = -Math.abs(body.velocity.y) * 0.85;
-      SoundFX.clack();
-    }
-  }
-
-  private checkPocket(coin: CoinObj): void {
-    for (const p of this.pockets) {
-      const d = Phaser.Math.Distance.Between(coin.sprite.x, coin.sprite.y, p.x, p.y);
-      if (d < 15) {
-        coin.pocketed = true;
-        coin.sprite.setVelocity(0, 0);
-        coin.sprite.disableBody(true, true);
-        SoundFX.pocket();
-        this.pocketedThisShot++;
-
-        const pts = coin.kind === 'queen' ? 3 : 1;
-        if (this.phase === 'ai_shot' || this.phase === 'ai_aim') {
-          this.gfScore += pts;
-          this.dialogue.showBanter(CH2_BANTER.aiPocket, 2300);
-        } else {
-          this.playerScore += pts;
-        }
-        this.updateScoreDisplay();
-
-        const pop = this.add
-          .text(p.x, p.y - 10, `+${pts}`, {
-            fontFamily: 'Courier New, monospace',
-            fontSize: '12px',
-            fontStyle: 'bold',
-            color: '#fde047',
-            stroke: '#1a1a2e',
-            strokeThickness: 3
-          })
-          .setOrigin(0.5)
-          .setDepth(100);
-        this.tweens.add({ targets: pop, y: p.y - 32, alpha: 0, duration: 700, onComplete: () => pop.destroy() });
-        break;
+    const earnedBonusTurn = this.pocketedOwnThisShot > 0 && !this.scratchedThisShot;
+    if (earnedBonusTurn) {
+      if (this.activePlayer === 'me') {
+        this.dialogue.showBanter(CH2_BANTER.playerHitMe, 2000);
+      } else {
+        this.dialogue.showBanter(CH2_BANTER.playerHitGf, 2000);
       }
+      this.startTurn(this.activePlayer);
+      return;
+    }
+
+    if (this.activePlayer === 'me') {
+      if (this.pocketedOwnThisShot === 0 && !this.scratchedThisShot) {
+        this.dialogue.showBanter(CH2_BANTER.playerMiss, 2000);
+      }
+      this.startTurn('gf');
+    } else {
+      if (this.round >= MAX_ROUNDS) {
+        this.endMatch();
+        return;
+      }
+      this.round++;
+      // Every full round auto-increments drunkenness!
+      this.cheersDrinkBeer(false);
+      this.startTurn('me');
     }
   }
 
   private endMatch(): void {
     this.phase = 'finished';
-    this.controls.hide();
-    this.dialogue.hideBanter();
     this.aimGraphics.clear();
+    this.dialogue.hideBanter();
     this.cameras.main.setRotation(0);
     this.cameras.main.setScroll(0, 0);
-    this.meSprite.setRotation(0);
 
-    const playerWon = this.playerScore > this.gfScore;
-    // Beat 3: Debrief
+    const playerWon = this.myScore > this.gfScore;
+    void this.queenBonusPending;
     this.dialogue.showSequence(CH2_DEBRIEF, () => {
       this.scene.start('PhotoRevealScene', {
         chapterId: 'ch2',
         usedAltEnding: playerWon,
-        summaryStat: `Carrom Final: ${SPEAKER_ME} ${this.playerScore} - ${this.gfScore} ${SPEAKER_GF} (${this.beerSips} sips)`
+        summaryStat: `Carrom Final: ${SPEAKER_ME} ${this.myScore} - ${this.gfScore} ${SPEAKER_GF} (Beers: ${this.myDrunkLevel}/3)`
       });
     });
   }
