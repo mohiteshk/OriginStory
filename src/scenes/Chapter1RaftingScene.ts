@@ -3,6 +3,8 @@ import { TouchControls } from '../ui/TouchControls';
 import { DialogueSystem } from '../ui/DialogueSystem';
 import { createChapterHeader } from '../ui/ChapterHeader';
 import { SoundFX } from '../audio/SoundFX';
+import { CH1_BANTER, CH1_DEBRIEF, CH1_SETUP } from '../data/dialogues';
+import { getIdleFrame } from '../textures/CharacterAnimations';
 
 interface RiverItem {
   sprite: Phaser.GameObjects.Image;
@@ -17,6 +19,9 @@ export class Chapter1RaftingScene extends Phaser.Scene {
   private setHeaderStatus!: (s: string) => void;
 
   private raft!: Phaser.GameObjects.Image;
+  private gfRaftSprite!: Phaser.GameObjects.Sprite;
+  private meRaftSprite!: Phaser.GameObjects.Sprite;
+
   private riverLines: Phaser.GameObjects.Rectangle[] = [];
   private bankTrees: Phaser.GameObjects.Image[] = [];
   private items: RiverItem[] = [];
@@ -37,6 +42,12 @@ export class Chapter1RaftingScene extends Phaser.Scene {
   private spawnTimer = 0;
   private dashBoost = 0;
   private raftVx = 0;
+  private gfShakeTimer = 0;
+
+  // Live banter trigger flags
+  private firedWaterfallBanter = false;
+  private firedDodgeBanter = false;
+  private firedZorbingBanter = false;
 
   private readonly cheerLines = [
     'Just sit in front and chill!',
@@ -60,16 +71,28 @@ export class Chapter1RaftingScene extends Phaser.Scene {
     this.spawnTimer = 0;
     this.dashBoost = 0;
     this.raftVx = 0;
+    this.gfShakeTimer = 0;
+    this.firedWaterfallBanter = false;
+    this.firedDodgeBanter = false;
+    this.firedZorbingBanter = false;
     this.items = [];
     this.riverLines = [];
     this.bankTrees = [];
 
     this.drawRiverEnvironment();
 
-    this.raft = this.add.image(320, 265, 'raft').setDisplaySize(44, 54).setDepth(20);
+    this.raft = this.add.image(320, 265, 'raft').setDisplaySize(52, 68).setDepth(20);
+    this.gfRaftSprite = this.add
+      .sprite(320, 250, 'gf_walk', getIdleFrame('down'))
+      .setDisplaySize(28, 38)
+      .setDepth(22);
+    this.meRaftSprite = this.add
+      .sprite(320, 272, 'me_walk', getIdleFrame('down'))
+      .setDisplaySize(28, 38)
+      .setDepth(23);
 
     this.cheerBubble = this.add
-      .text(320, 224, '', {
+      .text(320, 212, '', {
         fontFamily: 'Courier New, monospace',
         fontSize: '10px',
         fontStyle: 'bold',
@@ -96,51 +119,21 @@ export class Chapter1RaftingScene extends Phaser.Scene {
 
     this.cameras.main.fadeIn(250, 26, 26, 46);
 
-    this.dialogue.showSequence(
-      [
-        {
-          speaker: 'Girlfriend',
-          portrait: 'gf_happy',
-          text: 'Okay, first time river rafting! It looks peaceful. Where should I sit?',
-          pitch: 620
-        },
-        {
-          speaker: 'You',
-          portrait: 'me_smirk',
-          text: 'Right at the very front! I will steer from the back. Just sit in front and chill!',
-          pitch: 440
-        },
-        {
-          speaker: 'Girlfriend',
-          portrait: 'gf_squint',
-          text: '...Why are you smiling like a Pokemon trainer who picked Squirtle?',
-          pitch: 600
-        },
-        {
-          speaker: 'You',
-          portrait: 'me_cool',
-          text: 'Steer into the big splashes and waterfalls for Water-Type Bonus points! Hold tight!',
-          pitch: 450
-        }
-      ],
-      () => {
-        this.playing = true;
-        this.controls.show();
-        this.showCheerLine('Just sit in front and chill!');
-      }
-    );
+    // Beat 1: Setup
+    this.dialogue.showSequence(CH1_SETUP, () => {
+      this.playing = true;
+      this.controls.show();
+      this.showCheerLine('Just sit in front and chill!');
+    });
   }
 
   private drawRiverEnvironment(): void {
-    // River water
     this.add.rectangle(320, 180, 640, 360, 0x0284c7);
-    // Jungle banks
     this.add.rectangle(52, 180, 104, 360, 0x15803d).setDepth(5);
     this.add.rectangle(588, 180, 104, 360, 0x15803d).setDepth(5);
     this.add.rectangle(106, 180, 8, 360, 0xb45309).setDepth(5);
     this.add.rectangle(534, 180, 8, 360, 0xb45309).setDepth(5);
 
-    // Scrolling water foam streaks
     for (let i = 0; i < 24; i++) {
       const rx = Phaser.Math.Between(126, 514);
       const ry = Phaser.Math.Between(28, 360);
@@ -148,7 +141,6 @@ export class Chapter1RaftingScene extends Phaser.Scene {
       this.riverLines.push(line);
     }
 
-    // Scrolling palm trees along banks
     for (let i = 0; i < 8; i++) {
       const x = i % 2 === 0 ? Phaser.Math.Between(26, 74) : Phaser.Math.Between(566, 614);
       const y = (i * 54) % 380;
@@ -180,21 +172,16 @@ export class Chapter1RaftingScene extends Phaser.Scene {
     let color = '#a7f3d0';
     let shake = 0;
 
-    if (this.soakCount >= 7) {
-      key = 'gf_absolute_terror';
+    if (this.soakCount >= 4) {
+      key = 'gf_terrified';
       label = 'TERROR!!';
       color = '#fca5a5';
-      shake = 3.2;
-    } else if (this.soakCount >= 4) {
-      key = 'gf_terrified';
-      label = 'SOAKED!';
-      color = '#fdba74';
-      shake = 1.8;
+      shake = 3.0;
     } else if (this.soakCount >= 1) {
-      key = 'gf_mildly_nervous';
-      label = 'NERVOUS';
+      key = 'gf_squint';
+      label = 'SOAKED!';
       color = '#fde047';
-      shake = 0.7;
+      shake = 1.4;
     }
 
     if (this.gfPortrait.texture.key !== key) {
@@ -212,9 +199,40 @@ export class Chapter1RaftingScene extends Phaser.Scene {
     }
   }
 
+  private syncCharactersToRaft(dt: number): void {
+    const rot = this.raft.rotation;
+    const sin = Math.sin(rot);
+    const cos = Math.cos(rot);
+
+    // Front seat (Her) + Back seat (Me) rotated with raft
+    let gfShakeX = 0;
+    let gfShakeY = 0;
+    if (this.gfShakeTimer > 0 || this.soakCount >= 3) {
+      this.gfShakeTimer = Math.max(0, this.gfShakeTimer - dt);
+      const amp = this.gfShakeTimer > 0 ? 2.4 : 1.1;
+      gfShakeX = (Math.random() - 0.5) * amp * 2;
+      gfShakeY = (Math.random() - 0.5) * amp * 2;
+    }
+
+    const frontDy = -13;
+    const backDy = 10;
+    this.gfRaftSprite.setPosition(
+      this.raft.x - frontDy * sin + gfShakeX,
+      this.raft.y + frontDy * cos + gfShakeY
+    );
+    this.gfRaftSprite.setRotation(rot);
+
+    const paddleBob = this.dashBoost > 15 ? Math.sin(this.time.now * 0.03) * 1.5 : 0;
+    this.meRaftSprite.setPosition(
+      this.raft.x - backDy * sin + paddleBob,
+      this.raft.y + backDy * cos
+    );
+    this.meRaftSprite.setRotation(rot);
+  }
+
   private showCheerLine(text: string): void {
     this.cheerBubble.setText(text).setVisible(true);
-    this.cheerTimer = 2.1;
+    this.cheerTimer = 2.0;
   }
 
   private spawnFloatingScore(x: number, y: number, label: string, color: string): void {
@@ -271,7 +289,6 @@ export class Chapter1RaftingScene extends Phaser.Scene {
   public update(_time: number, deltaMs: number): void {
     const dt = deltaMs / 1000;
 
-    // Scroll water & trees even gently during intro for life
     const scrollSpeed = this.playing ? 155 + this.dashBoost : 55;
     for (const line of this.riverLines) {
       line.y += scrollSpeed * dt;
@@ -287,10 +304,21 @@ export class Chapter1RaftingScene extends Phaser.Scene {
       }
     }
 
+    this.syncCharactersToRaft(dt);
+
     if (!this.playing) return;
 
     this.timeLeft = Math.max(0, this.timeLeft - dt);
     this.setHeaderStatus(`TIME ${Math.ceil(this.timeLeft)}s | PTS ${this.score}`);
+
+    // Timed mid-way banter
+    if (!this.firedDodgeBanter && this.timeLeft <= 20) {
+      this.firedDodgeBanter = true;
+      this.dialogue.showBanter(CH1_BANTER.dodge, 2600);
+    } else if (!this.firedZorbingBanter && this.timeLeft <= 10) {
+      this.firedZorbingBanter = true;
+      this.dialogue.showBanter(CH1_BANTER.zorbing, 2800);
+    }
 
     // Raft steering
     const vec = this.controls.getVector();
@@ -309,7 +337,7 @@ export class Chapter1RaftingScene extends Phaser.Scene {
 
     if (this.cheerTimer > 0) {
       this.cheerTimer -= dt;
-      this.cheerBubble.setPosition(this.raft.x, this.raft.y - 38);
+      this.cheerBubble.setPosition(this.raft.x, this.raft.y - 46);
       if (this.cheerTimer <= 0) this.cheerBubble.setVisible(false);
     }
 
@@ -334,6 +362,7 @@ export class Chapter1RaftingScene extends Phaser.Scene {
             const pts = item.kind === 'waterfall' ? 35 : 15;
             this.score += pts;
             this.soakCount++;
+            this.gfShakeTimer = 0.9;
             SoundFX.splash();
             this.spawnFloatingScore(
               item.sprite.x,
@@ -344,14 +373,27 @@ export class Chapter1RaftingScene extends Phaser.Scene {
             this.showCheerLine(Phaser.Utils.Array.GetRandom(this.cheerLines));
             this.cameras.main.shake(110, 0.005);
             item.sprite.setAlpha(0.35);
+
+            // Beat 2: Live banter reactions
+            if (item.kind === 'waterfall' && !this.firedWaterfallBanter) {
+              this.firedWaterfallBanter = true;
+              this.dialogue.showBanter(CH1_BANTER.waterfall, 2800);
+            } else if (this.soakCount === 1) {
+              this.dialogue.showBanter(CH1_BANTER.splash1, 2500);
+            } else if (this.soakCount === 2) {
+              this.dialogue.showBanter(CH1_BANTER.splash2, 2500);
+            }
           } else {
-            // Rock bonk: zero Game Over, just funny bounce!
             this.rockHits++;
             SoundFX.bump();
             this.raftVx = this.raft.x < item.sprite.x ? -240 : 240;
             this.spawnFloatingScore(item.sprite.x, item.sprite.y, 'BONK! Oops!', '#fca5a5');
             this.showCheerLine('Just a minor river speedbump!');
             this.cameras.main.shake(140, 0.008);
+            if (!this.firedDodgeBanter) {
+              this.firedDodgeBanter = true;
+              this.dialogue.showBanter(CH1_BANTER.dodge, 2600);
+            }
           }
         }
       }
@@ -372,52 +414,12 @@ export class Chapter1RaftingScene extends Phaser.Scene {
   private finishChapter(): void {
     this.playing = false;
     this.controls.hide();
+    this.dialogue.hideBanter();
     this.gfFrame.setPosition(this.gfFrameBase.x, this.gfFrameBase.y);
 
     const usedAlt = this.score < 90;
-    const endLines = usedAlt
-      ? [
-          {
-            speaker: 'Girlfriend',
-            portrait: this.soakCount > 0 ? 'gf_mildly_nervous' : 'gf_squint',
-            text: `We bumped ${this.rockHits} rocks sideways and somehow dodged half the waves...`,
-            pitch: 610
-          },
-          {
-            speaker: 'You',
-            portrait: 'me_happy',
-            text: 'Hey! Nobody fell out AND we survived as a team. Best co-pilot ever!',
-            pitch: 450
-          },
-          {
-            speaker: 'Girlfriend',
-            portrait: 'gf_happy',
-            text: 'Okay fine, that was hilarious. Keep the tiny paddle as evidence.',
-            pitch: 620
-          }
-        ]
-      : [
-          {
-            speaker: 'Girlfriend',
-            portrait: 'gf_absolute_terror',
-            text: '"JUST SIT IN FRONT AND CHILL" HE SAID!! MY EYEBROWS ARE STILL UNDERWATER!!',
-            pitch: 650
-          },
-          {
-            speaker: 'You',
-            portrait: 'me_cool',
-            text: `${this.score} Water-Type points! Honestly, we crushed those rapids!`,
-            pitch: 450
-          },
-          {
-            speaker: 'Girlfriend',
-            portrait: 'gf_blush',
-            text: '...Ugh, why am I still laughing? Give me a towel before I freeze!',
-            pitch: 600
-          }
-        ];
-
-    this.dialogue.showSequence(endLines, () => {
+    // Beat 3: Debrief
+    this.dialogue.showSequence(CH1_DEBRIEF, () => {
       this.scene.start('PhotoRevealScene', {
         chapterId: 'ch1',
         usedAltEnding: usedAlt,

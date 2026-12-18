@@ -3,6 +3,8 @@ import { CHAPTERS, DLC_TEASER } from '../data/chapters';
 import { SaveManager } from '../state/SaveManager';
 import { SoundFX } from '../audio/SoundFX';
 import { isFullscreenActive, toggleFullscreen } from '../main';
+import { SPEAKER_GF, SPEAKER_ME } from '../data/characters';
+import { getIdleFrame } from '../textures/CharacterAnimations';
 
 export class ScrapbookMenuScene extends Phaser.Scene {
   private modalContainer?: Phaser.GameObjects.Container;
@@ -286,13 +288,13 @@ export class ScrapbookMenuScene extends Phaser.Scene {
     const count = SaveManager.getUnlockedKeepsakeCount();
 
     const keepsakeBtn = this.add
-      .text(170, 336, `★ KEEPSAKE BOX (${count}/${CHAPTERS.length})`, {
+      .text(122, 336, `★ KEEPSAKE BOX (${count}/${CHAPTERS.length})`, {
         fontFamily: 'Courier New, monospace',
-        fontSize: '13px',
+        fontSize: '12px',
         fontStyle: 'bold',
         color: '#fff6e5',
         backgroundColor: '#8b5a2b',
-        padding: { x: 14, y: 7 }
+        padding: { x: 11, y: 6 }
       })
       .setOrigin(0.5)
       .setInteractive({ useHandCursor: true });
@@ -302,8 +304,33 @@ export class ScrapbookMenuScene extends Phaser.Scene {
       this.scene.start('KeepsakeBoxScene');
     });
 
+    // Cute miniature portrait pair + animated walk sprite duo
+    const meFrame = this.add.rectangle(246, 335, 30, 30, 0x3b2820).setStrokeStyle(2, 0xf4d58d);
+    const meMini = this.add.image(246, 335, 'me_happy').setDisplaySize(26, 26);
+    const gfFrame = this.add.rectangle(280, 335, 30, 30, 0x3b2820).setStrokeStyle(2, 0xf4d58d);
+    const gfMini = this.add.image(280, 335, 'gf_happy').setDisplaySize(26, 26).setFlipX(true);
+    void [meFrame, meMini, gfFrame, gfMini];
+
+    const meDuo = this.add
+      .sprite(318, 334, 'me_walk', getIdleFrame('down'))
+      .setDisplaySize(28, 38);
+    const gfDuo = this.add
+      .sprite(348, 334, 'gf_walk', getIdleFrame('down'))
+      .setDisplaySize(28, 38);
+    if (this.anims.exists('me_walk_down')) meDuo.anims.play('me_walk_down');
+    if (this.anims.exists('gf_walk_down')) gfDuo.anims.play('gf_walk_down');
+
     this.add
-      .text(468, 336, 'Tap any unlocked Polaroid to play!', {
+      .text(333, 353, `${SPEAKER_ME} & ${SPEAKER_GF}`, {
+        fontFamily: 'Courier New, monospace',
+        fontSize: '8px',
+        fontStyle: 'bold',
+        color: '#f4d58d'
+      })
+      .setOrigin(0.5);
+
+    this.add
+      .text(500, 336, 'Tap any unlocked Polaroid to play!', {
         fontFamily: 'Courier New, monospace',
         fontSize: '11px',
         fontStyle: 'bold',

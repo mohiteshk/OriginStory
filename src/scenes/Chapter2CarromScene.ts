@@ -1,8 +1,11 @@
 import Phaser from 'phaser';
 import { TouchControls } from '../ui/TouchControls';
-import { DialogueSystem, type DialogueLine } from '../ui/DialogueSystem';
+import { DialogueSystem } from '../ui/DialogueSystem';
 import { createChapterHeader } from '../ui/ChapterHeader';
 import { SoundFX } from '../audio/SoundFX';
+import { CH2_BANTER, CH2_DEBRIEF, CH2_SETUP } from '../data/dialogues';
+import { SPEAKER_GF, SPEAKER_ME } from '../data/characters';
+import { getIdleFrame } from '../textures/CharacterAnimations';
 
 interface CoinObj {
   sprite: Phaser.Physics.Arcade.Image;
@@ -21,6 +24,11 @@ export class Chapter2CarromScene extends Phaser.Scene {
   private coins: CoinObj[] = [];
   private aimGraphics!: Phaser.GameObjects.Graphics;
 
+  private meSprite!: Phaser.GameObjects.Sprite;
+  private gfSprite!: Phaser.GameObjects.Sprite;
+  private meBasePos = { x: 94, y: 238 };
+  private gfBasePos = { x: 546, y: 238 };
+
   private phase: TurnPhase = 'dialogue';
   private round = 1;
   private readonly maxRounds = 3;
@@ -30,6 +38,8 @@ export class Chapter2CarromScene extends Phaser.Scene {
   private beerSips = 0;
   private aimAngle = -Math.PI / 2;
   private shotTimer = 0;
+  private pocketedThisShot = 0;
+  private firedLateBanter = false;
 
   // Board bounds (inner playable surface)
   private readonly bx = 320;
@@ -42,7 +52,6 @@ export class Chapter2CarromScene extends Phaser.Scene {
   private beerBtn!: Phaser.GameObjects.Container;
   private hintText!: Phaser.GameObjects.Text;
 
-  // Touch drag aiming state
   private dragStart?: { x: number; y: number };
   private isDraggingAim = false;
 
@@ -57,11 +66,14 @@ export class Chapter2CarromScene extends Phaser.Scene {
     this.gfScore = 0;
     this.beerSips = 0;
     this.aimAngle = -Math.PI / 2;
+    this.pocketedThisShot = 0;
+    this.firedLateBanter = false;
     this.coins = [];
     this.isDraggingAim = false;
 
     this.drawHomestayBackdrop();
     this.drawCarromBoard();
+    this.createCharacterSprites();
 
     this.aimGraphics = this.add.graphics().setDepth(45);
 
@@ -95,37 +107,10 @@ export class Chapter2CarromScene extends Phaser.Scene {
     this.setupBoardPointerDrag();
     this.cameras.main.fadeIn(250, 26, 26, 46);
 
-    this.dialogue.showSequence(
-      [
-        {
-          speaker: 'Homestay Buddy',
-          portrait: 'friend_smirk',
-          text: 'Alright Gokarna squad! Winner of Carrom gets bragging rights for the whole trip.',
-          pitch: 420
-        },
-        {
-          speaker: 'You',
-          portrait: 'me_smirk',
-          text: 'Relax, I practically grew up on a carrom board. Want me to go easy on you?',
-          pitch: 450
-        },
-        {
-          speaker: 'Girlfriend',
-          portrait: 'gf_happy',
-          text: 'Oh, I barely ever play! Just teach me as we go, okay?',
-          pitch: 620
-        },
-        {
-          speaker: 'You',
-          portrait: 'me_cool',
-          text: '(Left/Right moves striker, Up/Down aims, A/Space flicks—or drag directly on the board! Tap B to Sip Beer.)',
-          pitch: 460
-        }
-      ],
-      () => {
-        this.startPlayerTurn();
-      }
-    );
+    // Beat 1: Setup
+    this.dialogue.showSequence(CH2_SETUP, () => {
+      this.startPlayerTurn();
+    });
   }
 
   private drawHomestayBackdrop(): void {
@@ -137,32 +122,66 @@ export class Chapter2CarromScene extends Phaser.Scene {
     }
   }
 
+  private createCharacterSprites(): void {
+    // Wooden stools & both walk sprites flanking the carrom table
+    this.add.ellipse(this.meBasePos.x, this.meBasePos.y + 24, 34, 12, 0x1a0e07, 0.7).setDepth(20);
+    this.add.ellipse(this.gfBasePos.x, this.gfBasePos.y + 24, 34, 12, 0x1a0e07, 0.7).setDepth(20);
+
+    this.meSprite = this.add
+      .sprite(this.meBasePos.x, this.meBasePos.y, 'me_walk', getIdleFrame('right'))
+      .setDisplaySize(42, 56)
+      .setDepth(30);
+    this.gfSprite = this.add
+      .sprite(this.gfBasePos.x, this.gfBasePos.y, 'gf_walk', getIdleFrame('left'))
+      .setDisplaySize(42, 56)
+      .setDepth(30);
+
+    this.add
+      .text(this.meBasePos.x, this.meBasePos.y + 34, SPEAKER_ME.toUpperCase(), {
+        fontFamily: 'Courier New, monospace',
+        fontSize: '9px',
+        fontStyle: 'bold',
+        color: '#93c5fd',
+        backgroundColor: '#1a1a2ecc',
+        padding: { x: 4, y: 1 }
+      })
+      .setOrigin(0.5)
+      .setDepth(32);
+
+    this.add
+      .text(this.gfBasePos.x, this.gfBasePos.y + 34, SPEAKER_GF.toUpperCase(), {
+        fontFamily: 'Courier New, monospace',
+        fontSize: '9px',
+        fontStyle: 'bold',
+        color: '#fda4af',
+        backgroundColor: '#1a1a2ecc',
+        padding: { x: 4, y: 1 }
+      })
+      .setOrigin(0.5)
+      .setDepth(32);
+  }
+
   private drawCarromBoard(): void {
     const g = this.add.graphics();
     const outer = this.halfBoard + 18;
-    // Wooden frame
     g.fillStyle(0x5c2e14, 1);
     g.fillRoundedRect(this.bx - outer, this.by - outer, outer * 2, outer * 2, 10);
     g.lineStyle(3, 0x2b1206, 1);
     g.strokeRoundedRect(this.bx - outer, this.by - outer, outer * 2, outer * 2, 10);
 
-    // Cream playing surface
     g.fillStyle(0xf8e3b8, 1);
     g.fillRect(this.bx - this.halfBoard, this.by - this.halfBoard, this.halfBoard * 2, this.halfBoard * 2);
     g.lineStyle(2, 0x92400e, 1);
     g.strokeRect(this.bx - this.halfBoard, this.by - this.halfBoard, this.halfBoard * 2, this.halfBoard * 2);
 
-    // Center circle & baselines
     g.lineStyle(2, 0xdc2626, 0.7);
     g.strokeCircle(this.bx, this.by, 28);
     g.strokeCircle(this.bx, this.by, 8);
 
     g.lineStyle(2, 0x78350f, 0.65);
-    // Player baseline (bottom) & AI baseline (top)
     g.strokeRoundedRect(this.bx - 74, this.by + 68, 148, 12, 6);
     g.strokeRoundedRect(this.bx - 74, this.by - 80, 148, 12, 6);
 
-    // 4 Corner Pockets
     const pOff = this.halfBoard - 11;
     this.pockets = [
       { x: this.bx - pOff, y: this.by - pOff },
@@ -179,10 +198,9 @@ export class Chapter2CarromScene extends Phaser.Scene {
   }
 
   private createSidePanels(): void {
-    // Left Scoreboard
-    this.add.rectangle(94, 118, 148, 118, 0x1a1a2e, 0.85).setStrokeStyle(2, 0xf4d58d);
+    this.add.rectangle(94, 114, 148, 112, 0x1a1a2e, 0.85).setStrokeStyle(2, 0xf4d58d);
     this.add
-      .text(94, 74, 'SCOREBOARD', {
+      .text(94, 72, 'SCOREBOARD', {
         fontFamily: 'Courier New, monospace',
         fontSize: '12px',
         fontStyle: 'bold',
@@ -191,9 +209,9 @@ export class Chapter2CarromScene extends Phaser.Scene {
       .setOrigin(0.5);
 
     this.scoreLabel = this.add
-      .text(94, 120, 'YOU: 0\nHER: 0\n\nROUND: 1/3', {
+      .text(94, 118, `${SPEAKER_ME.toUpperCase()}: 0\n${SPEAKER_GF.toUpperCase()}: 0\n\nROUND: 1/3`, {
         fontFamily: 'Courier New, monospace',
-        fontSize: '12px',
+        fontSize: '11px',
         fontStyle: 'bold',
         color: '#fff6e5',
         align: 'center',
@@ -201,9 +219,8 @@ export class Chapter2CarromScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
 
-    // Right Beer panel
-    this.add.rectangle(546, 116, 148, 118, 0x1a1a2e, 0.85).setStrokeStyle(2, 0xfbbf24);
-    this.beerBtn = this.add.container(546, 98);
+    this.add.rectangle(546, 114, 148, 112, 0x1a1a2e, 0.85).setStrokeStyle(2, 0xfbbf24);
+    this.beerBtn = this.add.container(546, 94);
     const mug = this.add.image(-36, 0, 'beer_mug').setDisplaySize(26, 28);
     const btnTxt = this.add
       .text(14, 0, 'SIP BEER\n(B Key)', {
@@ -224,7 +241,7 @@ export class Chapter2CarromScene extends Phaser.Scene {
     this.beerBtn.add([hitArea, mug, btnTxt]);
 
     this.beerLabel = this.add
-      .text(546, 146, 'Sips: 0\nAim: Steady', {
+      .text(546, 142, 'Sips: 0\nAim: Steady', {
         fontFamily: 'Courier New, monospace',
         fontSize: '10px',
         color: '#a7f3d0',
@@ -297,7 +314,6 @@ export class Chapter2CarromScene extends Phaser.Scene {
       ) {
         this.isDraggingAim = true;
         this.dragStart = { x: wp.x, y: wp.y };
-        // If tapping near baseline, slide striker horizontally too
         if (wp.y > this.by + 45) {
           this.striker.x = Phaser.Math.Clamp(wp.x, this.bx - 70, this.bx + 70);
         }
@@ -340,11 +356,13 @@ export class Chapter2CarromScene extends Phaser.Scene {
     ];
     this.beerLabel.setText(`Sips: ${this.beerSips}\n${msgs[this.beerSips - 1]}`);
     this.beerLabel.setColor(this.beerSips >= 3 ? '#fca5a5' : '#fde047');
-    this.hintText.setText('*Glug!* Screen wobble increased!');
+    this.hintText.setText('*Glug!* Board tilt increased!');
+    this.dialogue.showBanter(CH2_BANTER.beerSip, 2800);
   }
 
   private startPlayerTurn(): void {
     this.phase = 'player_aim';
+    this.pocketedThisShot = 0;
     this.controls.show();
     this.striker.setVelocity(0, 0);
     this.striker.setPosition(this.bx, this.by + 74);
@@ -352,6 +370,11 @@ export class Chapter2CarromScene extends Phaser.Scene {
     this.aimAngle = -Math.PI / 2;
     this.hintText.setText('YOUR TURN: Aim & Press A (or Drag Board) to Flick!');
     this.updateScoreDisplay();
+
+    if (this.round >= 3 && !this.firedLateBanter) {
+      this.firedLateBanter = true;
+      this.dialogue.showBanter(CH2_BANTER.lateMatch, 3200);
+    }
   }
 
   private firePlayerStriker(speed = 410): void {
@@ -359,10 +382,19 @@ export class Chapter2CarromScene extends Phaser.Scene {
     const finalAngle = this.aimAngle + wobbleOffset;
     this.striker.setVelocity(Math.cos(finalAngle) * speed, Math.sin(finalAngle) * speed);
     this.phase = 'player_shot';
+    this.pocketedThisShot = 0;
     this.shotTimer = 2.6;
     this.aimGraphics.clear();
     SoundFX.clack();
     this.hintText.setText('Striker away!');
+
+    // Quick step lean on Me sprite
+    this.tweens.add({
+      targets: this.meSprite,
+      x: this.meBasePos.x + 8,
+      duration: 120,
+      yoyo: true
+    });
   }
 
   private startAiTurn(): void {
@@ -373,13 +405,13 @@ export class Chapter2CarromScene extends Phaser.Scene {
     }
 
     this.phase = 'ai_aim';
+    this.pocketedThisShot = 0;
     this.controls.hide();
     this.striker.setVelocity(0, 0);
     this.striker.setPosition(this.bx + Phaser.Math.Between(-45, 45), this.by - 74);
     this.striker.setVisible(true);
-    this.hintText.setText('HER TURN: "Oops, let me just tap this one..."');
+    this.hintText.setText('HER TURN: Beer in one hand, striker in the other...');
 
-    // Pick a coin closest to a pocket and shoot straight through it!
     const targetCoin = Phaser.Utils.Array.GetRandom(remaining);
     const nearestPocket = this.pockets.reduce((best, p) =>
       Phaser.Math.Distance.Between(targetCoin.sprite.x, targetCoin.sprite.y, p.x, p.y) <
@@ -401,15 +433,21 @@ export class Chapter2CarromScene extends Phaser.Scene {
     this.time.delayedCall(700, () => {
       if (this.phase !== 'ai_aim') return;
       SoundFX.clack();
+      this.tweens.add({
+        targets: this.gfSprite,
+        x: this.gfBasePos.x - 8,
+        duration: 120,
+        yoyo: true
+      });
       this.striker.setVelocity(Math.cos(shotAngle) * 470, Math.sin(shotAngle) * 470);
       this.phase = 'ai_shot';
       this.shotTimer = 2.4;
 
-      // Guaranteed comedic Carrom Shark assist if shot doesn't auto-pocket within 1s
+      // Carrom Shark assist if needed
       this.time.delayedCall(950, () => {
         if (this.phase !== 'ai_shot') return;
         const stillLeft = this.coins.filter((c) => !c.pocketed);
-        if (stillLeft.length > 0 && Math.random() < 0.75) {
+        if (stillLeft.length > 0 && Math.random() < 0.78) {
           const victim = stillLeft[0];
           const p = this.pockets[0];
           const a = Phaser.Math.Angle.Between(victim.sprite.x, victim.sprite.y, p.x, p.y);
@@ -419,68 +457,23 @@ export class Chapter2CarromScene extends Phaser.Scene {
     });
   }
 
-  private betweenRoundsDialogue(): void {
-    this.phase = 'dialogue';
-    this.controls.hide();
-
-    const betweenLines: DialogueLine[] =
-      this.round === 1
-        ? [
-            {
-              speaker: 'Girlfriend',
-              portrait: 'gf_happy',
-              text: 'Wait, did that go in?! Beginner’s luck I guess!!',
-              pitch: 620
-            },
-            {
-              speaker: 'Homestay Buddy',
-              portrait: 'friend_smirk',
-              text: 'Bro, she literally just curved a shot around the Queen. You are cooked.',
-              pitch: 420
-            },
-            {
-              speaker: 'You',
-              portrait: 'me_squint',
-              text: 'I need another sip of beer to recalibrate my geometry.',
-              pitch: 440
-            }
-          ]
-        : [
-            {
-              speaker: 'Girlfriend',
-              portrait: 'gf_smirk',
-              text: 'Remember when you asked if you should go easy on me?',
-              pitch: 620
-            },
-            {
-              speaker: 'You',
-              portrait: 'me_terrified',
-              text: 'Why is the room gently swaying while she sinks double-cuts?!',
-              pitch: 440
-            }
-          ];
-
-    this.round++;
-    this.dialogue.showSequence(betweenLines, () => {
-      this.startPlayerTurn();
-    });
-  }
-
   private updateScoreDisplay(): void {
     this.scoreLabel.setText(
-      `YOU: ${this.playerScore}\nHER: ${this.gfScore}\n\nROUND: ${Math.min(this.round, this.maxRounds)}/${this.maxRounds}`
+      `${SPEAKER_ME.toUpperCase()}: ${this.playerScore}\n${SPEAKER_GF.toUpperCase()}: ${this.gfScore}\n\nROUND: ${Math.min(this.round, this.maxRounds)}/${this.maxRounds}`
     );
     this.updateHeaderStatus();
   }
 
   private updateHeaderStatus(): void {
-    this.setHeaderStatus(`YOU ${this.playerScore} - ${this.gfScore} HER | RND ${Math.min(this.round, this.maxRounds)}/${this.maxRounds}`);
+    this.setHeaderStatus(
+      `${SPEAKER_ME.toUpperCase()} ${this.playerScore} - ${this.gfScore} ${SPEAKER_GF.toUpperCase()} | RND ${Math.min(this.round, this.maxRounds)}/${this.maxRounds}`
+    );
   }
 
   public update(time: number, deltaMs: number): void {
     const dt = deltaMs / 1000;
 
-    // Beer wobble effect on main camera
+    // Beer wobble effect on main camera + subtle sway on Me sprite
     if (this.beerSips > 0 && this.phase !== 'finished') {
       const intensity = this.beerSips * 0.008;
       this.cameras.main.setRotation(Math.sin(time * 0.0028) * intensity);
@@ -488,12 +481,13 @@ export class Chapter2CarromScene extends Phaser.Scene {
         Math.cos(time * 0.0035) * this.beerSips * 1.3,
         Math.sin(time * 0.0042) * this.beerSips * 1.0
       );
+      this.meSprite.setRotation(Math.sin(time * 0.004) * this.beerSips * 0.04);
     } else {
       this.cameras.main.setRotation(0);
       this.cameras.main.setScroll(0, 0);
+      this.meSprite.setRotation(0);
     }
 
-    // Keep all physics pieces inside inner Carrom board rails
     this.constrainBodyToBoard(this.striker, 11);
     for (const c of this.coins) {
       if (!c.pocketed) {
@@ -535,12 +529,21 @@ export class Chapter2CarromScene extends Phaser.Scene {
         }
 
         if (this.phase === 'player_shot') {
+          if (this.pocketedThisShot === 0) {
+            this.dialogue.showBanter(CH2_BANTER.playerMiss, 2400);
+          } else {
+            this.dialogue.showBanter(
+              this.round === 1 ? CH2_BANTER.playerHitMe : CH2_BANTER.playerHitGf,
+              2400
+            );
+          }
           this.startAiTurn();
         } else {
           if (this.round >= this.maxRounds) {
             this.endMatch();
           } else {
-            this.betweenRoundsDialogue();
+            this.round++;
+            this.startPlayerTurn();
           }
         }
       }
@@ -598,10 +601,12 @@ export class Chapter2CarromScene extends Phaser.Scene {
         coin.sprite.setVelocity(0, 0);
         coin.sprite.disableBody(true, true);
         SoundFX.pocket();
+        this.pocketedThisShot++;
 
         const pts = coin.kind === 'queen' ? 3 : 1;
         if (this.phase === 'ai_shot' || this.phase === 'ai_aim') {
           this.gfScore += pts;
+          this.dialogue.showBanter(CH2_BANTER.aiPocket, 2300);
         } else {
           this.playerScore += pts;
         }
@@ -627,46 +632,19 @@ export class Chapter2CarromScene extends Phaser.Scene {
   private endMatch(): void {
     this.phase = 'finished';
     this.controls.hide();
+    this.dialogue.hideBanter();
     this.aimGraphics.clear();
     this.cameras.main.setRotation(0);
     this.cameras.main.setScroll(0, 0);
+    this.meSprite.setRotation(0);
 
     const playerWon = this.playerScore > this.gfScore;
-    const lines: DialogueLine[] = playerWon
-      ? [
-          {
-            speaker: 'You',
-            portrait: 'me_cool',
-            text: `WAIT... ${this.playerScore} to ${this.gfScore}?! The beer wobble unlocked Ultra Instinct!`,
-            pitch: 460
-          },
-          {
-            speaker: 'Girlfriend',
-            portrait: 'gf_squint',
-            text: 'Rematch. Immediately. I was literally holding back so you would feel heroic.',
-            pitch: 610
-          }
-        ]
-      : [
-          {
-            speaker: 'Girlfriend',
-            portrait: 'gf_smirk',
-            text: `Final score: ${this.gfScore} to ${this.playerScore}! Not bad for someone who "barely plays," huh?`,
-            pitch: 620
-          },
-          {
-            speaker: 'You',
-            portrait: 'me_blush',
-            text: 'I got completely hustled at a Gokarna homestay. Keep the Lucky Striker—you earned it, Shark.',
-            pitch: 440
-          }
-        ];
-
-    this.dialogue.showSequence(lines, () => {
+    // Beat 3: Debrief
+    this.dialogue.showSequence(CH2_DEBRIEF, () => {
       this.scene.start('PhotoRevealScene', {
         chapterId: 'ch2',
         usedAltEnding: playerWon,
-        summaryStat: `Carrom Final: You ${this.playerScore} - ${this.gfScore} Her (${this.beerSips} sips)`
+        summaryStat: `Carrom Final: ${SPEAKER_ME} ${this.playerScore} - ${this.gfScore} ${SPEAKER_GF} (${this.beerSips} sips)`
       });
     });
   }

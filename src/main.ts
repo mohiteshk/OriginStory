@@ -42,6 +42,7 @@ export function applyHdCamera(scene: Phaser.Scene): void {
   if (!cam) return;
   cam.setOrigin(0, 0);
   cam.setZoom(HD_SCALE);
+  cam.setRoundPixels(true);
 }
 
 export function isFullscreenActive(): boolean {
@@ -90,9 +91,9 @@ const config: Phaser.Types.Core.GameConfig = {
   width: WORLD_WIDTH * HD_SCALE,
   height: WORLD_HEIGHT * HD_SCALE,
   backgroundColor: '#1a1a2e',
-  pixelArt: false,
-  antialias: true,
-  roundPixels: false,
+  pixelArt: true,
+  antialias: false,
+  roundPixels: true,
   scale: {
     mode: Phaser.Scale.NONE,
     autoCenter: Phaser.Scale.NO_CENTER

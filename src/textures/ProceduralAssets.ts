@@ -514,21 +514,17 @@ export function generateAllProceduralAssets(scene: Phaser.Scene): void {
     roundRect(ctx, 9, 8.5, 6.5, 3, 1, '#2563eb');
   });
 
-  // Chapter 1 rafting assets
-  makeScaledTexture(scene, 'raft', 36, 44, (ctx) => {
-    roundRect(ctx, 3, 3, 30, 38, 12, '#f59e0b', '#92400e', 1);
-    roundRect(ctx, 5, 5.5, 26, 33, 10, '#fbbf24');
-    roundRect(ctx, 8, 9, 20, 26, 7, '#92400e');
-    // GF in front
-    roundRect(ctx, 13, 10.5, 10, 7.5, 2.5, '#e11d48');
-    ellipse(ctx, 18, 8.5, 4.2, 3.8, '#f5cba7');
-    roundRect(ctx, 13.5, 4.5, 9, 3.5, 2, '#2d1e2f');
-    // Me in back
-    roundRect(ctx, 13, 24, 10, 7.5, 2.5, '#2563eb');
-    ellipse(ctx, 18, 22, 4.2, 3.8, '#eab68b');
-    roundRect(ctx, 13.5, 18, 9, 3.5, 2, '#1e1b24');
-    // Paddle
-    roundRect(ctx, 0.5, 26, 35, 2.2, 1, '#78350f');
+  // Chapter 1 rafting assets (empty raft hull so real walk sprites sit inside!)
+  makeScaledTexture(scene, 'raft', 44, 56, (ctx) => {
+    roundRect(ctx, 3, 3, 38, 50, 14, '#f59e0b', '#78350f', 1.2);
+    roundRect(ctx, 6, 6, 32, 44, 11, '#fbbf24');
+    roundRect(ctx, 10, 10, 24, 36, 8, '#78350f');
+    roundRect(ctx, 12, 12, 20, 32, 6, '#5c2e14');
+    // Bench planks
+    roundRect(ctx, 11, 20, 22, 4, 1.5, '#b45309', '#451a03', 0.6);
+    roundRect(ctx, 11, 35, 22, 4, 1.5, '#b45309', '#451a03', 0.6);
+    // Side paddle
+    roundRect(ctx, 0.5, 33, 43, 2.5, 1, '#78350f', '#451a03', 0.5);
   });
 
   makeScaledTexture(scene, 'splash', 28, 28, (ctx) => {

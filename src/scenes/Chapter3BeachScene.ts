@@ -3,6 +3,21 @@ import { TouchControls } from '../ui/TouchControls';
 import { DialogueSystem } from '../ui/DialogueSystem';
 import { createChapterHeader } from '../ui/ChapterHeader';
 import { SoundFX } from '../audio/SoundFX';
+import {
+  CH3_BEACH_AFTER,
+  CH3_BEACH_BANTER,
+  CH3_BEACH_SETUP,
+  CH3_DEBRIEF,
+  CH3_SHOWER_BANTER,
+  CH3_SHOWER_SETUP,
+  CH3_WATERFALL_AFTER,
+  CH3_WATERFALL_SETUP
+} from '../data/dialogues';
+import {
+  getIdleFrame,
+  updateCharacterWalkState,
+  type WalkDir
+} from '../textures/CharacterAnimations';
 
 type Beat = 'intro' | 'waterfall_walk' | 'waterfall_qte' | 'beach_explore' | 'shower_game' | 'outro';
 
@@ -13,6 +28,10 @@ export class Chapter3BeachScene extends Phaser.Scene {
 
   private player!: Phaser.GameObjects.Sprite;
   private gf!: Phaser.GameObjects.Sprite;
+  private playerDir: WalkDir = 'down';
+  private gfDir: WalkDir = 'down';
+  private flexShades!: Phaser.GameObjects.Graphics;
+
   private objectiveText!: Phaser.GameObjects.Text;
   private telltaleToast!: Phaser.GameObjects.Text;
 
@@ -42,6 +61,8 @@ export class Chapter3BeachScene extends Phaser.Scene {
   private waterText!: Phaser.GameObjects.Text;
   private showerTimer = 15;
   private spotsRemaining = 10;
+  private firedHalfWaterBanter = false;
+  private firedLowWaterBanter = false;
 
   constructor() {
     super({ key: 'Chapter3BeachScene' });
@@ -53,14 +74,34 @@ export class Chapter3BeachScene extends Phaser.Scene {
     this.didPov = false;
     this.isFlexing = false;
     this.herPovOn = false;
+    this.playerDir = 'down';
+    this.gfDir = 'down';
     this.sandSpots = [];
     this.povFxPixel = undefined;
     this.povFxBlur = undefined;
+    this.firedHalfWaterBanter = false;
+    this.firedLowWaterBanter = false;
 
     this.drawGokarnaMap();
 
-    this.gf = this.add.sprite(220, 148, 'gf_walk', 0).setDisplaySize(24, 36).setDepth(25);
-    this.player = this.add.sprite(260, 195, 'me_walk', 0).setDisplaySize(24, 36).setDepth(30);
+    this.gf = this.add
+      .sprite(220, 148, 'gf_walk', getIdleFrame('down'))
+      .setDisplaySize(36, 48)
+      .setDepth(25);
+    this.player = this.add
+      .sprite(260, 195, 'me_walk', getIdleFrame('down'))
+      .setDisplaySize(36, 48)
+      .setDepth(30);
+
+    // Pop-on pixel sunglasses overlay for Beach Flex
+    this.flexShades = this.add.graphics().setDepth(35).setVisible(false);
+    this.flexShades.fillStyle(0x111827, 1);
+    this.flexShades.fillRect(-8, -14, 7, 4);
+    this.flexShades.fillRect(1, -14, 7, 4);
+    this.flexShades.fillRect(-1, -13, 2, 2);
+    this.flexShades.fillStyle(0x93c5fd, 1);
+    this.flexShades.fillRect(-7, -13, 2, 1);
+    this.flexShades.fillRect(2, -13, 2, 1);
 
     // Waypoint rings
     this.waterfallMarker = this.add.circle(138, 128, 24, 0x38bdf8, 0.35).setStrokeStyle(2, 0xfde047).setDepth(15);
@@ -73,14 +114,13 @@ export class Chapter3BeachScene extends Phaser.Scene {
       .setVisible(false);
     this.tweens.add({ targets: this.beachMarker, scale: 1.15, duration: 550, yoyo: true, repeat: -1 });
 
-    // Fallback blur veil for Canvas mode + POV label
     this.povFallbackOverlay = this.add
       .rectangle(320, 180, 640, 360, 0xfef3c7, 0)
       .setDepth(700)
       .setScrollFactor(0);
 
     this.povHudLabel = this.add
-      .text(320, 56, 'HER POV (NO GLASSES): You are 4 blurry pixels', {
+      .text(320, 56, 'HER POV (NO GLASSES): Unrecognizable blurry smudge!', {
         fontFamily: 'Courier New, monospace',
         fontSize: '12px',
         fontStyle: 'bold',
@@ -134,37 +174,20 @@ export class Chapter3BeachScene extends Phaser.Scene {
 
     this.cameras.main.fadeIn(250, 26, 26, 46);
 
-    this.dialogue.showSequence(
-      [
-        {
-          speaker: 'You',
-          portrait: 'me_cool',
-          text: 'Gokarna trek day! First stop: that hidden waterfall cliff. Watch me dive in!',
-          pitch: 450
-        },
-        {
-          speaker: 'Girlfriend',
-          portrait: 'gf_squint',
-          text: 'Wait—is that ledge safe? Also I forgot my glasses at the shack so everything past 5 feet is soup.',
-          pitch: 610
-        }
-      ],
-      () => {
-        this.beat = 'waterfall_walk';
-        this.controls.show();
-      }
-    );
+    // Beat 3A Setup
+    this.dialogue.showSequence(CH3_WATERFALL_SETUP, () => {
+      this.beat = 'waterfall_walk';
+      this.controls.show();
+    });
   }
 
   private drawGokarnaMap(): void {
     const g = this.add.graphics();
-    // Lush hill + rocks on left
     g.fillStyle(0x166534, 1);
     g.fillRect(0, 0, 220, 360);
     g.fillStyle(0x4b5563, 1);
     g.fillRect(20, 40, 120, 100);
 
-    // Waterfall & plunge pool
     g.fillStyle(0x38bdf8, 1);
     g.fillRect(54, 48, 52, 120);
     g.fillStyle(0x0284c7, 1);
@@ -172,17 +195,14 @@ export class Chapter3BeachScene extends Phaser.Scene {
     g.fillStyle(0xbae6fd, 0.7);
     g.fillEllipse(84, 166, 48, 18);
 
-    // Golden beach sand
     g.fillStyle(0xf3d08a, 1);
     g.fillRect(210, 0, 290, 360);
 
-    // Ocean shoreline on right
     g.fillStyle(0x7dd3fc, 1);
     g.fillRect(496, 0, 30, 360);
     g.fillStyle(0x0284c7, 1);
     g.fillRect(520, 0, 120, 360);
 
-    // Cozy beach shack at top-right sand
     g.fillStyle(0x78350f, 1);
     g.fillRect(360, 56, 86, 56);
     g.fillStyle(0xb45309, 1);
@@ -197,7 +217,6 @@ export class Chapter3BeachScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
 
-    // Palm trees
     this.add.image(252, 76, 'palm_tree').setDisplaySize(38, 48);
     this.add.image(444, 298, 'palm_tree').setDisplaySize(38, 48);
   }
@@ -240,7 +259,7 @@ export class Chapter3BeachScene extends Phaser.Scene {
   }
 
   private triggerWaterfallJump(greatTiming: boolean): void {
-    this.beat = 'intro'; // pause movement during jump anim
+    this.beat = 'intro';
     this.qteBarGroup.setVisible(false);
     this.waterfallMarker.setVisible(false);
 
@@ -259,51 +278,89 @@ export class Chapter3BeachScene extends Phaser.Scene {
           "She will remember that... (Impressed? Or 'stupid boys'? Status: Permanently Unknown)."
         );
 
-        const lines = greatTiming
-          ? [
-              {
-                speaker: 'You',
-                portrait: 'me_cool',
-                text: 'CANNONBALL!! Ten out of ten form! Did you see that splash?!',
-                pitch: 460
-              },
-              {
-                speaker: 'Girlfriend',
-                portrait: 'gf_squint',
-                text: 'I saw a blur jump off a rock and make a giant noise. Let’s head to the beach!',
-                pitch: 610
-              }
-            ]
-          : [
-              {
-                speaker: 'You',
-                portrait: 'me_terrified',
-                text: 'WHOA—slipped on moss! Totally meant to do a sideways belly flop!',
-                pitch: 440
-              },
-              {
-                speaker: 'Girlfriend',
-                portrait: 'gf_smirk',
-                text: 'Truly majestic. Come on, dry off down by the beach shoreline!',
-                pitch: 620
-              }
-            ];
-
-        this.dialogue.showSequence(lines, () => {
+        this.dialogue.showSequence(CH3_WATERFALL_AFTER, () => {
           this.player.setPosition(340, 195);
-          this.gf.setPosition(300, 195);
-          this.beat = 'beach_explore';
-          this.beachMarker.setVisible(true);
-          this.setHeaderStatus('BEAT 2/3: THE BEACH');
-          this.controls.setButtonLabels('FLEX', 'HER POV');
-          this.controls.setShowB(true);
-          this.objectiveText.setText('Near shoreline: Press A (FLEX) & B (HER POV)!');
+          this.gf.setPosition(290, 195);
+          this.controls.hide();
+
+          // Beat 3B Setup
+          this.dialogue.showSequence(CH3_BEACH_SETUP, () => {
+            this.beat = 'beach_explore';
+            this.beachMarker.setVisible(true);
+            this.setHeaderStatus('BEAT 2/3: THE BEACH');
+            this.controls.setButtonLabels('FLEX', 'HER POV');
+            this.controls.setShowB(true);
+            this.controls.show();
+            this.objectiveText.setText('Near shoreline: Press A (FLEX) & B (HER POV)!');
+          });
         });
       }
     });
   }
 
+  private playBeachFlexEffect(): void {
+    const firstFlex = !this.didFlex;
+    this.isFlexing = true;
+    this.didFlex = true;
+    this.playerDir = 'down';
+    this.player.anims.play('me_walk_idle_down', true);
+    SoundFX.chime();
+
+    // Pop sunglasses onto me_walk + playful bounce
+    this.flexShades.setPosition(this.player.x, this.player.y).setVisible(true).setScale(1.4);
+    this.tweens.add({
+      targets: this.flexShades,
+      scale: 1,
+      duration: 180,
+      ease: 'Back.Out'
+    });
+
+    this.tweens.add({
+      targets: this.player,
+      scaleX: (36 / 48) * 1.18,
+      scaleY: (48 / 64) * 0.9,
+      duration: 140,
+      yoyo: true,
+      repeat: 2,
+      onComplete: () => {
+        if (this.player.scene) {
+          this.player.setDisplaySize(36, 48);
+        }
+      }
+    });
+
+    // Golden sparkle burst particles around me_walk
+    for (let i = 0; i < 12; i++) {
+      const ang = (Math.PI * 2 * i) / 12;
+      const sx = this.player.x + Math.cos(ang) * 8;
+      const sy = this.player.y - 4 + Math.sin(ang) * 8;
+      const spark = this.add.star(sx, sy, 4, 2, 5, 0xfde047, 1).setDepth(38);
+      this.tweens.add({
+        targets: spark,
+        x: sx + Math.cos(ang) * 24,
+        y: sy + Math.sin(ang) * 24 - 10,
+        alpha: 0,
+        scale: 0.4,
+        duration: 650,
+        onComplete: () => spark.destroy()
+      });
+    }
+
+    if (firstFlex) {
+      this.dialogue.showBanter(CH3_BEACH_BANTER.flex, 2800);
+    }
+
+    this.checkBeat2Progress();
+    this.time.delayedCall(1200, () => {
+      this.isFlexing = false;
+      if (this.flexShades.scene) {
+        this.flexShades.setVisible(false);
+      }
+    });
+  }
+
   private toggleHerPov(): void {
+    const firstPov = !this.didPov;
     this.herPovOn = !this.herPovOn;
     this.didPov = true;
     SoundFX.tap();
@@ -311,10 +368,13 @@ export class Chapter3BeachScene extends Phaser.Scene {
     const cam = this.cameras.main;
     if (this.herPovOn) {
       this.povHudLabel.setVisible(true);
-      this.povFallbackOverlay.setAlpha(0.28);
+      this.povFallbackOverlay.setAlpha(0.32);
       if (cam.postFX) {
         this.povFxPixel = cam.postFX.addPixelate(26);
         this.povFxBlur = cam.postFX.addBlur(0, 2, 2, 1.4);
+      }
+      if (firstPov) {
+        this.dialogue.showBanter(CH3_BEACH_BANTER.pov, 3000);
       }
     } else {
       this.povHudLabel.setVisible(false);
@@ -342,29 +402,13 @@ export class Chapter3BeachScene extends Phaser.Scene {
 
     if (this.didFlex && this.didPov && this.beat === 'beach_explore') {
       this.beat = 'intro';
-      this.time.delayedCall(900, () => {
+      this.time.delayedCall(1200, () => {
         this.clearPovIfActive();
         this.beachMarker.setVisible(false);
         this.controls.hide();
-        this.dialogue.showSequence(
-          [
-            {
-              speaker: 'You',
-              portrait: 'me_cool',
-              text: 'Wait—you’re telling me my peak fitness flex just looked like a beige potato without glasses?!',
-              pitch: 450
-            },
-            {
-              speaker: 'Girlfriend',
-              portrait: 'gf_happy',
-              text: 'A very handsome, blurry potato! Also we are covered in sand—grab the 2 water bottles for the shack shower!',
-              pitch: 620
-            }
-          ],
-          () => {
-            this.startShackShowerMiniGame();
-          }
-        );
+        this.dialogue.showSequence([...CH3_BEACH_AFTER, ...CH3_SHOWER_SETUP], () => {
+          this.startShackShowerMiniGame();
+        });
       });
     }
   }
@@ -384,18 +428,16 @@ export class Chapter3BeachScene extends Phaser.Scene {
     const dim = this.add.rectangle(320, 180, 640, 360, 0x0f172a, 0.72);
     const panel = this.add.rectangle(320, 174, 340, 224, 0x3b2820).setStrokeStyle(3, 0xf4d58d);
 
-    this.add
+    const title = this.add
       .text(320, 82, 'SHACK SHOWER PANIC! (15s)', {
         fontFamily: 'Courier New, monospace',
         fontSize: '13px',
         fontStyle: 'bold',
         color: '#fde047'
       })
-      .setOrigin(0.5)
-      .setDepth(785);
+      .setOrigin(0.5);
 
-    // Water meter (2 bottles!)
-    this.showerContainer.add([dim, panel]);
+    this.showerContainer.add([dim, panel, title]);
 
     this.showerContainer.add(this.add.image(208, 120, 'keepsake_water_bottles').setDisplaySize(28, 28));
     const meterBg = this.add.rectangle(340, 120, 180, 16, 0x1e293b).setStrokeStyle(2, 0x93c5fd);
@@ -409,14 +451,15 @@ export class Chapter3BeachScene extends Phaser.Scene {
       })
       .setOrigin(0, 0.5);
 
-    const sandySprite = this.add.image(320, 206, 'me_flex').setDisplaySize(96, 112);
+    const sandySprite = this.add
+      .sprite(320, 204, 'me_walk', getIdleFrame('down'))
+      .setDisplaySize(84, 112);
     this.showerContainer.add([meterBg, this.waterMeterFill, this.waterText, sandySprite]);
 
-    // Spawn 10 interactive sand spots over the zoomed sprite
     this.sandSpots = [];
     for (let i = 0; i < 10; i++) {
-      const sx = 320 + Phaser.Math.Between(-38, 38);
-      const sy = 206 + Phaser.Math.Between(-42, 42);
+      const sx = 320 + Phaser.Math.Between(-36, 36);
+      const sy = 204 + Phaser.Math.Between(-42, 42);
       const spot = this.add.image(sx, sy, 'sand_spot').setDisplaySize(24, 24).setInteractive({ useHandCursor: true });
       spot.on('pointerdown', () => this.scrubSpot(spot));
       spot.on('pointerover', (pointer: Phaser.Input.Pointer) => {
@@ -426,8 +469,7 @@ export class Chapter3BeachScene extends Phaser.Scene {
       this.showerContainer.add(spot);
     }
 
-    // Sponge cursor for D-Pad + A players
-    this.spongeCursor = this.add.rectangle(320, 206, 28, 28, 0xfef08a, 0.35).setStrokeStyle(2, 0xfde047);
+    this.spongeCursor = this.add.rectangle(320, 204, 28, 28, 0xfef08a, 0.35).setStrokeStyle(2, 0xfde047);
     this.showerContainer.add(this.spongeCursor);
   }
 
@@ -456,38 +498,9 @@ export class Chapter3BeachScene extends Phaser.Scene {
   private finishChapter(allClean: boolean): void {
     this.beat = 'outro';
     this.controls.hide();
+    this.dialogue.hideBanter();
 
-    const lines = allClean
-      ? [
-          {
-            speaker: 'You',
-            portrait: 'me_happy',
-            text: 'BOOM! Zero sand left and we still had two drops of bottle water to spare!',
-            pitch: 460
-          },
-          {
-            speaker: 'Girlfriend',
-            portrait: 'gf_happy',
-            text: 'Impressive! Let’s keep the two empty water bottles as proof we survived Gokarna beach.',
-            pitch: 620
-          }
-        ]
-      : [
-          {
-            speaker: 'You',
-            portrait: 'me_terrified',
-            text: `Both water bottles are empty and I still have ${this.spotsRemaining} sand patches on my elbows!`,
-            pitch: 440
-          },
-          {
-            speaker: 'Girlfriend',
-            portrait: 'gf_smirk',
-            text: 'Half-exfoliated, 100% salty, still cute. Come on, the night bus back to Bangalore leaves soon!',
-            pitch: 620
-          }
-        ];
-
-    this.dialogue.showSequence(lines, () => {
+    this.dialogue.showSequence(CH3_DEBRIEF, () => {
       this.scene.start('PhotoRevealScene', {
         chapterId: 'ch3',
         usedAltEnding: !allClean,
@@ -506,21 +519,20 @@ export class Chapter3BeachScene extends Phaser.Scene {
       if (!this.isFlexing) {
         this.player.x = Phaser.Math.Clamp(this.player.x + vec.x * speed * dt, 128, 504);
         this.player.y = Phaser.Math.Clamp(this.player.y + vec.y * speed * dt, 56, 326);
-        this.updateWalkAnim(this.player, 'me_walk', vec.x, vec.y);
+        this.playerDir = updateCharacterWalkState(this.player, 'me_walk', vec.x, vec.y, this.playerDir);
       }
 
-      // GF gently follows at a cozy distance
-      const dxGf = this.player.x - 36 - this.gf.x;
+      const dxGf = this.player.x - 42 - this.gf.x;
       const dyGf = this.player.y - this.gf.y;
       const distGf = Math.hypot(dxGf, dyGf);
-      if (distGf > 38) {
+      if (distGf > 40) {
         const vx = (dxGf / distGf) * 95;
         const vy = (dyGf / distGf) * 95;
         this.gf.x += vx * dt;
         this.gf.y += vy * dt;
-        this.updateWalkAnim(this.gf, 'gf_walk', vx, vy);
+        this.gfDir = updateCharacterWalkState(this.gf, 'gf_walk', vx, vy, this.gfDir);
       } else {
-        this.gf.anims.stop();
+        this.gfDir = updateCharacterWalkState(this.gf, 'gf_walk', 0, 0, this.gfDir);
       }
 
       if (this.beat === 'waterfall_walk') {
@@ -537,18 +549,7 @@ export class Chapter3BeachScene extends Phaser.Scene {
         const nearShore = this.player.x > 395;
         if (this.controls.consumeJustPressedA()) {
           if (nearShore) {
-            this.isFlexing = true;
-            this.didFlex = true;
-            this.player.anims.stop();
-            this.player.setTexture('me_flex').setDisplaySize(28, 34);
-            SoundFX.chime();
-            this.checkBeat2Progress();
-            this.time.delayedCall(1200, () => {
-              this.isFlexing = false;
-              if (this.player.scene) {
-                this.player.setTexture('me_walk', 0).setDisplaySize(24, 36);
-              }
-            });
+            this.playBeachFlexEffect();
           } else {
             this.objectiveText.setText('Walk closer to the glowing shoreline (Right) to FLEX!');
           }
@@ -578,7 +579,14 @@ export class Chapter3BeachScene extends Phaser.Scene {
       this.waterMeterFill.width = 176 * ratio;
       this.waterText.setText(`${(ratio * 2).toFixed(1)} BTL`);
 
-      // Sponge movement via D-pad + scrub via A
+      if (!this.firedHalfWaterBanter && ratio <= 0.5) {
+        this.firedHalfWaterBanter = true;
+        this.dialogue.showBanter(CH3_SHOWER_BANTER.halfWater, 2600);
+      } else if (!this.firedLowWaterBanter && ratio <= 0.25) {
+        this.firedLowWaterBanter = true;
+        this.dialogue.showBanter(CH3_SHOWER_BANTER.lowWater, 2600);
+      }
+
       const vec = this.controls.getVector();
       this.spongeCursor.x = Phaser.Math.Clamp(this.spongeCursor.x + vec.x * 165 * dt, 265, 375);
       this.spongeCursor.y = Phaser.Math.Clamp(this.spongeCursor.y + vec.y * 165 * dt, 152, 260);
@@ -595,19 +603,5 @@ export class Chapter3BeachScene extends Phaser.Scene {
         this.finishChapter(false);
       }
     }
-  }
-
-  private updateWalkAnim(sprite: Phaser.GameObjects.Sprite, sheet: string, vx: number, vy: number): void {
-    if (Math.abs(vx) < 0.08 && Math.abs(vy) < 0.08) {
-      sprite.anims.stop();
-      return;
-    }
-    let dir = 'down';
-    if (Math.abs(vx) > Math.abs(vy)) {
-      dir = vx < 0 ? 'left' : 'right';
-    } else {
-      dir = vy < 0 ? 'up' : 'down';
-    }
-    sprite.anims.play(`${sheet}_${dir}`, true);
   }
 }

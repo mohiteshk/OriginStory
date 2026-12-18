@@ -1,11 +1,14 @@
 import Phaser from 'phaser';
 import { SoundFX } from '../audio/SoundFX';
+import {
+  getSpeakerPitch,
+  resolvePortraitKey,
+  resolveSpeakerName,
+  type PortraitExpr
+} from '../data/characters';
 
 export type Expression =
-  | 'happy'
-  | 'smirk'
-  | 'squint'
-  | 'terrified'
+  | PortraitExpr
   | 'mildly_nervous'
   | 'absolute_terror'
   | 'blush'
@@ -13,7 +16,9 @@ export type Expression =
 
 export interface DialogueLine {
   speaker: string;
+  expr?: Expression;
   portrait?: string;
+  side?: 'left' | 'right';
   text: string;
   pitch?: number;
 }
@@ -23,13 +28,24 @@ export class DialogueSystem {
   private container: Phaser.GameObjects.Container;
   private blocker: Phaser.GameObjects.Rectangle;
   private boxBg: Phaser.GameObjects.Rectangle;
-  private portraitFrame: Phaser.GameObjects.Rectangle;
+  private portraitOuter: Phaser.GameObjects.Rectangle;
+  private portraitInner: Phaser.GameObjects.Rectangle;
   private portraitImg: Phaser.GameObjects.Image;
   private speakerBg: Phaser.GameObjects.Rectangle;
   private speakerText: Phaser.GameObjects.Text;
   private bodyText: Phaser.GameObjects.Text;
   private nextArrow: Phaser.GameObjects.Text;
 
+  // Non-blocking mid-game banter popup
+  private banterContainer: Phaser.GameObjects.Container;
+  private banterPortraitFrame: Phaser.GameObjects.Rectangle;
+  private banterPortrait: Phaser.GameObjects.Image;
+  private banterSpeaker: Phaser.GameObjects.Text;
+  private banterBody: Phaser.GameObjects.Text;
+  private banterHideTimer?: Phaser.Time.TimerEvent;
+  private banterMotionTween?: Phaser.Tweens.Tween;
+
+  private portraitTween?: Phaser.Tweens.Tween;
   private lines: DialogueLine[] = [];
   private lineIndex = 0;
   private fullText = '';
@@ -46,24 +62,24 @@ export class DialogueSystem {
     this.container = scene.add.container(0, 0).setDepth(1200).setScrollFactor(0).setVisible(false);
 
     // Full-screen tap zone to advance dialogue cleanly anywhere on screen
-    this.blocker = scene.add.rectangle(320, 180, 640, 360, 0x000000, 0.15).setInteractive();
+    this.blocker = scene.add.rectangle(320, 180, 640, 360, 0x000000, 0.16).setInteractive();
     this.blocker.on('pointerdown', () => {
       this.handleAdvance();
     });
 
     // Stardew-inspired warm parchment + wood frame
-    const outerBorder = scene.add.rectangle(320, 306, 612, 96, 0x5c3d2e).setStrokeStyle(3, 0x2b1810);
-    this.boxBg = scene.add.rectangle(320, 306, 600, 84, 0xfdf0d5).setStrokeStyle(2, 0xc89f68);
+    const outerBorder = scene.add.rectangle(320, 306, 616, 98, 0x5c3d2e).setStrokeStyle(3, 0x2b1810);
+    this.boxBg = scene.add.rectangle(320, 306, 604, 86, 0xfdf0d5).setStrokeStyle(2, 0xc89f68);
 
-    // Portrait frame on left
-    this.portraitFrame = scene.add.rectangle(66, 306, 70, 70, 0x3b2820).setStrokeStyle(3, 0x8b5a2b);
-    const portraitInner = scene.add.rectangle(66, 306, 64, 64, 0xe8d5b7);
-    this.portraitImg = scene.add.image(66, 306, 'me_happy').setDisplaySize(60, 60);
+    // Crisp wooden/parchment portrait frame
+    this.portraitOuter = scene.add.rectangle(68, 306, 74, 74, 0x3b2820).setStrokeStyle(3, 0x8b5a2b);
+    this.portraitInner = scene.add.rectangle(68, 306, 66, 66, 0xe8d5b7).setStrokeStyle(1, 0xc89f68);
+    this.portraitImg = scene.add.image(68, 306, 'me_happy').setDisplaySize(64, 64);
 
     // Speaker badge
-    this.speakerBg = scene.add.rectangle(166, 258, 128, 22, 0x5c3d2e).setStrokeStyle(2, 0xf4d58d);
+    this.speakerBg = scene.add.rectangle(166, 256, 128, 22, 0x5c3d2e).setStrokeStyle(2, 0xf4d58d);
     this.speakerText = scene.add
-      .text(166, 258, 'You', {
+      .text(166, 256, 'Me', {
         fontFamily: 'Courier New, monospace',
         fontSize: '12px',
         fontStyle: 'bold',
@@ -72,18 +88,18 @@ export class DialogueSystem {
       .setOrigin(0.5);
 
     // Dialogue text
-    this.bodyText = scene.add.text(112, 274, '', {
+    this.bodyText = scene.add.text(114, 272, '', {
       fontFamily: 'Courier New, monospace',
-      fontSize: '14px',
+      fontSize: '13px',
       fontStyle: 'bold',
       color: '#2b1810',
-      wordWrap: { width: 472, useAdvancedWrap: true },
+      wordWrap: { width: 484, useAdvancedWrap: true },
       lineSpacing: 5
     });
 
     // Blinking advance arrow
     this.nextArrow = scene.add
-      .text(602, 336, '▼', {
+      .text(604, 336, '▼', {
         fontFamily: 'Courier New, monospace',
         fontSize: '13px',
         color: '#c0392b'
@@ -102,13 +118,49 @@ export class DialogueSystem {
       this.blocker,
       outerBorder,
       this.boxBg,
-      this.portraitFrame,
-      portraitInner,
+      this.portraitOuter,
+      this.portraitInner,
       this.portraitImg,
       this.speakerBg,
       this.speakerText,
       this.bodyText,
       this.nextArrow
+    ]);
+
+    // Non-blocking corner/top banter popup (for live gameplay reactions)
+    this.banterContainer = scene.add.container(174, 76).setDepth(880).setScrollFactor(0).setVisible(false);
+    const bShadow = scene.add.rectangle(2, 3, 308, 52, 0x000000, 0.35);
+    const bOuter = scene.add.rectangle(0, 0, 308, 52, 0x5c3d2e).setStrokeStyle(2, 0xf4d58d);
+    const bInner = scene.add.rectangle(0, 0, 300, 44, 0xfdf0d5).setStrokeStyle(1, 0xc89f68);
+    this.banterPortraitFrame = scene.add.rectangle(-124, 0, 42, 42, 0x3b2820).setStrokeStyle(2, 0x8b5a2b);
+    this.banterPortrait = scene.add.image(-124, 0, 'gf_happy').setDisplaySize(38, 38);
+    this.banterSpeaker = scene.add
+      .text(-96, -15, '', {
+        fontFamily: 'Courier New, monospace',
+        fontSize: '10px',
+        fontStyle: 'bold',
+        color: '#7c2d12'
+      })
+      .setOrigin(0, 0.5);
+    this.banterBody = scene.add
+      .text(-96, -3, '', {
+        fontFamily: 'Courier New, monospace',
+        fontSize: '10px',
+        fontStyle: 'bold',
+        color: '#2b1810',
+        wordWrap: { width: 238, useAdvancedWrap: true },
+        lineSpacing: 2
+      })
+      .setOrigin(0, 0);
+
+    this.banterContainer.add([
+      bShadow,
+      bOuter,
+      bInner,
+      this.banterPortraitFrame,
+      this.banterPortrait,
+      this.banterSpeaker,
+      this.banterBody
     ]);
 
     this.attachKeyboard();
@@ -145,6 +197,7 @@ export class DialogueSystem {
       return;
     }
 
+    this.hideBanter();
     this.lines = lines;
     this.lineIndex = 0;
     this.onComplete = onComplete;
@@ -154,17 +207,166 @@ export class DialogueSystem {
     this.displayCurrentLine();
   }
 
+  public showBanter(line: DialogueLine, durationMs = 2800): void {
+    if (this.active) return;
+    if (this.banterHideTimer) {
+      this.banterHideTimer.remove(false);
+      this.banterHideTimer = undefined;
+    }
+    if (this.banterMotionTween) {
+      this.banterMotionTween.stop();
+      this.banterMotionTween = undefined;
+    }
+
+    const speakerLabel = resolveSpeakerName(line.speaker);
+    const portraitKey =
+      line.portrait && this.scene.textures.exists(line.portrait)
+        ? line.portrait
+        : resolvePortraitKey(line.speaker, line.expr);
+    const hasPortrait = Boolean(portraitKey && this.scene.textures.exists(portraitKey));
+
+    this.banterPortraitFrame.setVisible(hasPortrait);
+    this.banterPortrait.setVisible(hasPortrait);
+    this.banterPortrait.setPosition(-124, 0).setAngle(0);
+
+    if (hasPortrait && portraitKey) {
+      this.banterPortrait.setTexture(portraitKey).setDisplaySize(38, 38);
+      this.banterSpeaker.setPosition(-96, -14);
+      this.banterBody.setPosition(-96, -4).setWordWrapWidth(238);
+      const expr = line.expr ?? 'happy';
+      if (expr === 'terrified' || expr === 'nervous') {
+        this.banterMotionTween = this.scene.tweens.add({
+          targets: this.banterPortrait,
+          x: -122.5,
+          y: -1,
+          duration: 55,
+          yoyo: true,
+          repeat: -1
+        });
+      } else if (expr === 'dizzy') {
+        this.banterMotionTween = this.scene.tweens.add({
+          targets: this.banterPortrait,
+          angle: { from: -4, to: 4 },
+          duration: 500,
+          ease: 'Sine.InOut',
+          yoyo: true,
+          repeat: -1
+        });
+      }
+    } else {
+      this.banterSpeaker.setPosition(-140, -14);
+      this.banterBody.setPosition(-140, -4).setWordWrapWidth(280);
+    }
+
+    this.banterSpeaker.setText(speakerLabel.toUpperCase());
+    this.banterBody.setText(line.text);
+    this.banterContainer.setVisible(true).setAlpha(0).setScale(0.95);
+
+    this.scene.tweens.add({
+      targets: this.banterContainer,
+      alpha: 1,
+      scale: 1,
+      duration: 160,
+      ease: 'Back.Out'
+    });
+
+    this.banterHideTimer = this.scene.time.delayedCall(durationMs, () => {
+      if (!this.banterContainer.scene) return;
+      this.scene.tweens.add({
+        targets: this.banterContainer,
+        alpha: 0,
+        duration: 200,
+        onComplete: () => {
+          this.hideBanter();
+        }
+      });
+    });
+  }
+
+  public hideBanter(): void {
+    if (this.banterHideTimer) {
+      this.banterHideTimer.remove(false);
+      this.banterHideTimer = undefined;
+    }
+    if (this.banterMotionTween) {
+      this.banterMotionTween.stop();
+      this.banterMotionTween = undefined;
+    }
+    this.banterContainer.setVisible(false).setAlpha(1).setScale(1);
+  }
+
+  private stopPortraitTween(): void {
+    if (this.portraitTween) {
+      this.portraitTween.stop();
+      this.portraitTween = undefined;
+    }
+    this.portraitImg.setAngle(0);
+  }
+
   private displayCurrentLine(): void {
     const line = this.lines[this.lineIndex];
-    this.speakerText.setText(line.speaker);
-    const badgeWidth = Math.max(92, line.speaker.length * 9 + 26);
-    this.speakerBg.setSize(badgeWidth, 22);
-    this.speakerBg.setX(102 + badgeWidth / 2);
-    this.speakerText.setX(102 + badgeWidth / 2);
+    const speakerLabel = resolveSpeakerName(line.speaker);
+    const isNarrator = line.speaker === 'narrator';
+    const resolvedKey =
+      line.portrait && this.scene.textures.exists(line.portrait)
+        ? line.portrait
+        : resolvePortraitKey(line.speaker, line.expr);
+    const hasPortrait = !isNarrator && Boolean(resolvedKey && this.scene.textures.exists(resolvedKey));
 
-    const portraitKey = line.portrait && this.scene.textures.exists(line.portrait) ? line.portrait : 'me_happy';
-    this.portraitImg.setTexture(portraitKey);
-    this.portraitImg.setDisplaySize(60, 60);
+    // Dynamic side: 'gf' sits on right facing inward; 'me' & others sit on left facing right
+    const side: 'left' | 'right' = line.side ?? (line.speaker === 'gf' ? 'right' : 'left');
+
+    this.stopPortraitTween();
+
+    this.speakerText.setText(speakerLabel);
+    const badgeWidth = Math.max(88, speakerLabel.length * 8.5 + 24);
+    this.speakerBg.setSize(badgeWidth, 22);
+    this.speakerBg.setFillStyle(isNarrator ? 0x3b2820 : 0x5c3d2e);
+
+    if (!hasPortrait) {
+      this.portraitOuter.setVisible(false);
+      this.portraitInner.setVisible(false);
+      this.portraitImg.setVisible(false);
+
+      this.speakerBg.setX(28 + badgeWidth / 2);
+      this.speakerText.setX(28 + badgeWidth / 2);
+      this.bodyText.setPosition(34, 274).setWordWrapWidth(562);
+      this.nextArrow.setX(602);
+    } else if (side === 'right') {
+      const px = 572;
+      const py = 306;
+      this.portraitOuter.setVisible(true).setPosition(px, py);
+      this.portraitInner.setVisible(true).setPosition(px, py);
+      this.portraitImg
+        .setVisible(true)
+        .setTexture(resolvedKey!)
+        .setPosition(px, py)
+        .setDisplaySize(64, 64)
+        .setFlipX(true);
+
+      this.speakerBg.setX(526 - badgeWidth / 2);
+      this.speakerText.setX(526 - badgeWidth / 2);
+      this.bodyText.setPosition(34, 274).setWordWrapWidth(486);
+      this.nextArrow.setX(516);
+      this.applyPortraitMotion(px, py, line.expr);
+    } else {
+      const px = 68;
+      const py = 306;
+      this.portraitOuter.setVisible(true).setPosition(px, py);
+      this.portraitInner.setVisible(true).setPosition(px, py);
+      this.portraitImg
+        .setVisible(true)
+        .setTexture(resolvedKey!)
+        .setPosition(px, py)
+        .setDisplaySize(64, 64)
+        .setFlipX(false);
+
+      this.speakerBg.setX(114 + badgeWidth / 2);
+      this.speakerText.setX(114 + badgeWidth / 2);
+      this.bodyText.setPosition(116, 274).setWordWrapWidth(484);
+      this.nextArrow.setX(602);
+      this.applyPortraitMotion(px, py, line.expr);
+    }
 
     this.fullText = line.text;
     this.charIndex = 0;
@@ -176,8 +378,9 @@ export class DialogueSystem {
       this.typeTimer.remove(false);
     }
 
+    const pitch = line.pitch ?? getSpeakerPitch(line.speaker);
     this.typeTimer = this.scene.time.addEvent({
-      delay: 22,
+      delay: 20,
       loop: true,
       callback: () => {
         if (!this.active) return;
@@ -185,7 +388,7 @@ export class DialogueSystem {
         this.bodyText.setText(this.fullText.slice(0, this.charIndex));
 
         if (this.charIndex % 3 === 1 && this.fullText[this.charIndex - 1] !== ' ') {
-          SoundFX.blip(line.pitch ?? 480);
+          SoundFX.blip(pitch);
         }
 
         if (this.charIndex >= this.fullText.length) {
@@ -193,6 +396,39 @@ export class DialogueSystem {
         }
       }
     });
+  }
+
+  private applyPortraitMotion(baseX: number, baseY: number, expr?: Expression): void {
+    if (expr === 'terrified' || expr === 'absolute_terror' || expr === 'nervous' || expr === 'mildly_nervous') {
+      this.portraitTween = this.scene.tweens.add({
+        targets: this.portraitImg,
+        x: baseX + 2,
+        y: baseY - 1,
+        duration: 50,
+        yoyo: true,
+        repeat: -1
+      });
+    } else if (expr === 'dizzy' || expr === 'blush') {
+      this.portraitImg.setPosition(baseX - 1.5, baseY);
+      this.portraitTween = this.scene.tweens.add({
+        targets: this.portraitImg,
+        x: baseX + 1.5,
+        angle: { from: -3.5, to: 3.5 },
+        duration: 620,
+        ease: 'Sine.InOut',
+        yoyo: true,
+        repeat: -1
+      });
+    } else {
+      this.portraitTween = this.scene.tweens.add({
+        targets: this.portraitImg,
+        y: baseY - 1.5,
+        duration: 1050,
+        ease: 'Sine.InOut',
+        yoyo: true,
+        repeat: -1
+      });
+    }
   }
 
   private finishTyping(): void {
@@ -230,6 +466,7 @@ export class DialogueSystem {
       this.typeTimer.remove(false);
       this.typeTimer = undefined;
     }
+    this.stopPortraitTween();
     this.active = false;
     this.isTyping = false;
     this.container.setVisible(false);
@@ -242,6 +479,9 @@ export class DialogueSystem {
     if (this.typeTimer) {
       this.typeTimer.remove(false);
     }
+    this.stopPortraitTween();
+    this.hideBanter();
     this.container.destroy();
+    this.banterContainer.destroy();
   }
 }

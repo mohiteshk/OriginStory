@@ -1,6 +1,11 @@
 import Phaser from 'phaser';
 import dropinAssets from 'virtual:dropin-assets';
 import { generateAllProceduralAssets } from '../textures/ProceduralAssets';
+import {
+  registerCharacterWalkAnimations,
+  WALK_FRAME_HEIGHT,
+  WALK_FRAME_WIDTH
+} from '../textures/CharacterAnimations';
 import { applyHdCamera } from '../main';
 
 export class BootScene extends Phaser.Scene {
@@ -48,50 +53,24 @@ export class BootScene extends Phaser.Scene {
 
       const spriteMatch = assetPath.match(/\/assets\/sprites\/(me_walk|gf_walk)\.(png|webp)$/i);
       if (spriteMatch) {
-        this.load.image(`${spriteMatch[1]}_raw`, assetPath);
+        this.load.spritesheet(spriteMatch[1], assetPath, {
+          frameWidth: WALK_FRAME_WIDTH,
+          frameHeight: WALK_FRAME_HEIGHT
+        });
       }
     }
 
-    // Keep reference so barBg isn't flagged unused
     void barBg;
   }
 
   public create(): void {
-    // Convert any dropped-in 4x4 walk sheets dynamically regardless of frame resolution
-    this.sliceWalkSheetIfPresent('me_walk_raw', 'me_walk');
-    this.sliceWalkSheetIfPresent('gf_walk_raw', 'gf_walk');
-
     // Fill in procedural pixel art for every texture not supplied in /public/assets/
     generateAllProceduralAssets(this);
 
-    // Register 4-direction walk animations
-    this.registerWalkAnimations('me_walk');
-    this.registerWalkAnimations('gf_walk');
+    // Register 4-direction Stardew-style walk + idle animations
+    registerCharacterWalkAnimations(this, 'me_walk');
+    registerCharacterWalkAnimations(this, 'gf_walk');
 
     this.scene.start('ScrapbookMenuScene');
-  }
-
-  private sliceWalkSheetIfPresent(rawKey: string, sheetKey: string): void {
-    if (!this.textures.exists(rawKey)) return;
-    const sourceImg = this.textures.get(rawKey).getSourceImage() as HTMLImageElement | HTMLCanvasElement;
-    const frameWidth = Math.max(8, Math.floor(sourceImg.width / 4));
-    const frameHeight = Math.max(8, Math.floor(sourceImg.height / 4));
-    if (!this.textures.exists(sheetKey)) {
-      this.textures.addSpriteSheet(sheetKey, sourceImg as HTMLImageElement, { frameWidth, frameHeight });
-    }
-  }
-
-  private registerWalkAnimations(sheetKey: string): void {
-    const dirs = ['down', 'left', 'right', 'up'];
-    dirs.forEach((dir, row) => {
-      const animKey = `${sheetKey}_${dir}`;
-      if (this.anims.exists(animKey)) return;
-      this.anims.create({
-        key: animKey,
-        frames: this.anims.generateFrameNumbers(sheetKey, { start: row * 4, end: row * 4 + 3 }),
-        frameRate: 8,
-        repeat: -1
-      });
-    });
   }
 }
