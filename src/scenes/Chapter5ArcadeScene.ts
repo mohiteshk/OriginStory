@@ -1,0 +1,586 @@
+import Phaser from 'phaser';
+import { TouchControls } from '../ui/TouchControls';
+import { DialogueSystem } from '../ui/DialogueSystem';
+import { createChapterHeader } from '../ui/ChapterHeader';
+import { SoundFX } from '../audio/SoundFX';
+
+type ArcadeStage = 'intro' | 'shooter' | 'bowling' | 'balltoss' | 'prize' | 'done';
+
+export class Chapter5ArcadeScene extends Phaser.Scene {
+  private controls!: TouchControls;
+  private dialogue!: DialogueSystem;
+  private setHeaderStatus!: (s: string) => void;
+
+  private stage: ArcadeStage = 'intro';
+  private stageContainer!: Phaser.GameObjects.Container;
+  private promptText!: Phaser.GameObjects.Text;
+
+  private tickets = 0;
+  private stageTimer = 20;
+
+  // Game 1: Monster Shooter
+  private monsters: Array<{ sprite: Phaser.GameObjects.Image; active: boolean; ttl: number }> = [];
+  private crosshair!: Phaser.GameObjects.Arc;
+  private monsterSpawnTimer = 0;
+
+  // Game 2: Mini Bowling
+  private bowlingBall!: Phaser.GameObjects.Image;
+  private bowlingArrow!: Phaser.GameObjects.Triangle;
+  private bowlingAngle = 0;
+  private bowlingDir = 1;
+  private ballRolling = false;
+  private pins: Array<{ sprite: Phaser.GameObjects.Image; standing: boolean }> = [];
+
+  // Game 3: Ball Toss
+  private dolls: Array<{ sprite: Phaser.GameObjects.Image; knocked: boolean }> = [];
+  private tossBarCursor!: Phaser.GameObjects.Rectangle;
+  private tossPos = -80;
+  private tossDir = 1;
+  private tossBusy = false;
+
+  constructor() {
+    super({ key: 'Chapter5ArcadeScene' });
+  }
+
+  public create(): void {
+    this.stage = 'intro';
+    this.tickets = 0;
+    this.stageTimer = 20;
+
+    // Neon arcade backdrop
+    this.add.rectangle(320, 180, 640, 360, 0x1e0b36);
+    const grid = this.add.graphics();
+    grid.lineStyle(1, 0x6d28d9, 0.35);
+    for (let x = 0; x <= 640; x += 32) grid.lineBetween(x, 0, x, 360);
+    for (let y = 0; y <= 360; y += 32) grid.lineBetween(0, y, 640, y);
+
+    const header = createChapterHeader(this, 'CH.5: THE FIRST DATE — ARCADE');
+    this.setHeaderStatus = header.setStatus;
+    this.setHeaderStatus('TICKETS: 0');
+
+    this.promptText = this.add
+      .text(320, 42, '', {
+        fontFamily: 'Courier New, monospace',
+        fontSize: '12px',
+        fontStyle: 'bold',
+        color: '#fde047',
+        backgroundColor: '#1a1a2edd',
+        padding: { x: 10, y: 4 }
+      })
+      .setOrigin(0.5)
+      .setDepth(500);
+
+    this.stageContainer = this.add.container(0, 0).setDepth(100);
+
+    this.controls = new TouchControls(this, {
+      aLabel: 'FIRE',
+      showB: false,
+      visible: false
+    });
+    this.dialogue = new DialogueSystem(this);
+
+    this.cameras.main.fadeIn(250, 26, 26, 46);
+
+    this.dialogue.showSequence(
+      [
+        {
+          speaker: 'You',
+          portrait: 'me_happy',
+          text: 'Official First Date!! Welcome to the Arcade! Pick ANY prize on that wall!',
+          pitch: 460
+        },
+        {
+          speaker: 'Girlfriend',
+          portrait: 'gf_happy',
+          text: 'OMG look at that bright orange knockoff Nerf gun!! It is glorious. Win it for me!',
+          pitch: 630
+        },
+        {
+          speaker: 'Arcade Clerk',
+          portrait: 'clerk_happy',
+          text: 'Three 20-second arcade rounds! Rack up tickets and bring them to my counter!',
+          pitch: 500
+        }
+      ],
+      () => {
+        this.startMonsterShooter();
+      }
+    );
+  }
+
+  private clearStage(): void {
+    this.stageContainer.removeAll(true);
+  }
+
+  private addTickets(amount: number, x: number, y: number, customText?: string): void {
+    this.tickets += amount;
+    const pop = this.add
+      .text(x, y, customText ?? `+${amount} TIX`, {
+        fontFamily: 'Courier New, monospace',
+        fontSize: '12px',
+        fontStyle: 'bold',
+        color: '#fde047',
+        stroke: '#1a1a2e',
+        strokeThickness: 3
+      })
+      .setOrigin(0.5)
+      .setDepth(600);
+    this.tweens.add({ targets: pop, y: y - 28, alpha: 0, duration: 650, onComplete: () => pop.destroy() });
+  }
+
+  // ==========================================
+  // GAME 1: MONSTER SHOOTER (20s)
+  // ==========================================
+  private startMonsterShooter(): void {
+    this.clearStage();
+    this.stage = 'shooter';
+    this.stageTimer = 20;
+    this.monsters = [];
+    this.monsterSpawnTimer = 0.2;
+
+    this.promptText.setText('GAME 1/3: MONSTER SHOOTER! Tap monsters or D-Pad + [A]!');
+    this.controls.setButtonLabels('ZAP!', '');
+    this.controls.setShowDpad(true);
+    this.controls.show();
+
+    const cabinet = this.add.rectangle(320, 192, 410, 224, 0x2e1065).setStrokeStyle(4, 0xec4899);
+    this.stageContainer.add(cabinet);
+
+    const holes = [
+      { x: 210, y: 146 },
+      { x: 320, y: 146 },
+      { x: 430, y: 146 },
+      { x: 210, y: 236 },
+      { x: 320, y: 236 },
+      { x: 430, y: 236 }
+    ];
+
+    holes.forEach((h) => {
+      const hole = this.add.ellipse(h.x, h.y + 18, 64, 22, 0x090414).setStrokeStyle(2, 0x8b5cf6);
+      const monster = this.add
+        .image(h.x, h.y, 'arcade_monster')
+        .setDisplaySize(44, 44)
+        .setVisible(false)
+        .setInteractive({ useHandCursor: true });
+
+      const entry = { sprite: monster, active: false, ttl: 0 };
+      monster.on('pointerdown', () => {
+        this.zapMonster(entry);
+      });
+
+      this.monsters.push(entry);
+      this.stageContainer.add([hole, monster]);
+    });
+
+    this.crosshair = this.add.circle(320, 190, 16, 0xfde047, 0.15).setStrokeStyle(2, 0xfde047);
+    this.stageContainer.add(this.crosshair);
+  }
+
+  private zapMonster(entry: { sprite: Phaser.GameObjects.Image; active: boolean; ttl: number }): void {
+    if (!entry.active || this.stage !== 'shooter') return;
+    entry.active = false;
+    entry.sprite.setVisible(false);
+    SoundFX.clack();
+    this.addTickets(15, entry.sprite.x, entry.sprite.y - 12);
+  }
+
+  // ==========================================
+  // GAME 2: MINI BOWLING (20s)
+  // ==========================================
+  private startMiniBowling(): void {
+    this.clearStage();
+    this.stage = 'bowling';
+    this.stageTimer = 20;
+    this.ballRolling = false;
+    this.bowlingAngle = 0;
+    this.bowlingDir = 1;
+
+    this.promptText.setText('GAME 2/3: MINI BOWLING! Tap Lane or [A] to Roll!');
+    this.controls.setButtonLabels('BOWL!', '');
+    this.controls.setShowDpad(false);
+    this.controls.show();
+
+    const lane = this.add.rectangle(320, 196, 170, 240, 0xfde68a).setStrokeStyle(4, 0x92400e);
+    lane.setInteractive({ useHandCursor: true });
+    lane.on('pointerdown', () => {
+      if (this.stage === 'bowling' && !this.ballRolling) {
+        this.launchBowlingBall();
+      }
+    });
+
+    const gutterL = this.add.rectangle(242, 196, 12, 236, 0x451a03);
+    const gutterR = this.add.rectangle(398, 196, 12, 236, 0x451a03);
+
+    this.stageContainer.add([lane, gutterL, gutterR]);
+
+    this.setupBowlingPins();
+
+    this.bowlingArrow = this.add.triangle(320, 266, 0, 16, 8, 0, 16, 16, 0xe84a5f);
+    this.bowlingBall = this.add.image(320, 290, 'bowling_ball').setDisplaySize(22, 22);
+    this.stageContainer.add([this.bowlingArrow, this.bowlingBall]);
+  }
+
+  private setupBowlingPins(): void {
+    this.pins.forEach((p) => p.sprite.destroy());
+    this.pins = [];
+
+    const positions = [
+      { x: 320, y: 122 },
+      { x: 306, y: 108 },
+      { x: 334, y: 108 },
+      { x: 292, y: 94 },
+      { x: 320, y: 94 },
+      { x: 348, y: 94 }
+    ];
+
+    positions.forEach((pos) => {
+      const sprite = this.add.image(pos.x, pos.y, 'bowling_pin').setDisplaySize(16, 26);
+      this.pins.push({ sprite, standing: true });
+      this.stageContainer.add(sprite);
+    });
+  }
+
+  private launchBowlingBall(): void {
+    this.ballRolling = true;
+    SoundFX.tap();
+
+    const targetX = 320 + Math.sin(this.bowlingAngle) * 74;
+    this.tweens.add({
+      targets: this.bowlingBall,
+      x: targetX,
+      y: 94,
+      duration: 540,
+      ease: 'Quad.Out',
+      onComplete: () => {
+        if (this.stage !== 'bowling') return;
+        let hitCount = 0;
+        this.pins.forEach((p) => {
+          if (p.standing && Math.abs(p.sprite.x - targetX) <= 34) {
+            p.standing = false;
+            hitCount++;
+            this.tweens.add({
+              targets: p.sprite,
+              y: p.sprite.y - 18,
+              angle: Phaser.Math.Between(-90, 90),
+              alpha: 0.2,
+              duration: 280
+            });
+          }
+        });
+
+        if (hitCount > 0) {
+          SoundFX.pocket();
+          const standingLeft = this.pins.filter((p) => p.standing).length;
+          const bonus = standingLeft === 0 ? 25 : 0;
+          this.addTickets(
+            hitCount * 10 + bonus,
+            320,
+            120,
+            standingLeft === 0 ? `STRIKE! +${hitCount * 10 + bonus}` : `+${hitCount * 10} TIX`
+          );
+          if (standingLeft === 0) {
+            this.time.delayedCall(450, () => {
+              if (this.stage === 'bowling') this.setupBowlingPins();
+            });
+          }
+        } else {
+          SoundFX.bump();
+          this.addTickets(5, 320, 120, 'GUTTER! +5 PITY');
+        }
+
+        this.time.delayedCall(420, () => {
+          if (this.stage !== 'bowling') return;
+          this.bowlingBall.setPosition(320, 290);
+          this.ballRolling = false;
+        });
+      }
+    });
+  }
+
+  // ==========================================
+  // GAME 3: BALL TOSS (20s)
+  // ==========================================
+  private startBallToss(): void {
+    this.clearStage();
+    this.stage = 'balltoss';
+    this.stageTimer = 20;
+    this.tossPos = -80;
+    this.tossDir = 1;
+    this.tossBusy = false;
+
+    this.promptText.setText('GAME 3/3: BALL TOSS! Tap Booth or [A] in Green Zone!');
+    this.controls.setButtonLabels('TOSS!', '');
+    this.controls.setShowDpad(false);
+    this.controls.show();
+
+    const booth = this.add.rectangle(320, 184, 340, 210, 0x7c2d12).setStrokeStyle(4, 0xfde047);
+    const shelf = this.add.rectangle(320, 198, 220, 12, 0x451a03);
+    booth.setInteractive({ useHandCursor: true });
+    booth.on('pointerdown', () => {
+      if (this.stage === 'balltoss' && !this.tossBusy) this.throwBallAtDolls();
+    });
+    this.stageContainer.add([booth, shelf]);
+
+    this.spawnDollPyramid();
+
+    // Timing meter
+    const barBg = this.add.rectangle(320, 256, 188, 22, 0x1a1a2e).setStrokeStyle(2, 0xfff6e5);
+    const sweet = this.add.rectangle(320, 256, 46, 16, 0x22c55e);
+    this.tossBarCursor = this.add.rectangle(240, 256, 8, 26, 0xfde047);
+    this.stageContainer.add([barBg, sweet, this.tossBarCursor]);
+  }
+
+  private spawnDollPyramid(): void {
+    this.dolls.forEach((d) => d.sprite.destroy());
+    this.dolls = [];
+
+    const layout = [
+      { x: 290, y: 178 },
+      { x: 320, y: 178 },
+      { x: 350, y: 178 },
+      { x: 305, y: 152 },
+      { x: 335, y: 152 },
+      { x: 320, y: 126 }
+    ];
+
+    layout.forEach((pos) => {
+      const sprite = this.add.image(pos.x, pos.y, 'doll_target').setDisplaySize(22, 26);
+      this.dolls.push({ sprite, knocked: false });
+      this.stageContainer.add(sprite);
+    });
+  }
+
+  private throwBallAtDolls(): void {
+    this.tossBusy = true;
+    SoundFX.tap();
+
+    const accuracy = Math.abs(this.tossPos);
+    const ball = this.add.circle(320, 290, 9, 0xef4444).setStrokeStyle(2, 0xffffff).setDepth(200);
+    const targetX = 320 + this.tossPos * 0.9;
+
+    this.tweens.add({
+      targets: ball,
+      x: targetX,
+      y: 160,
+      scale: 0.7,
+      duration: 280,
+      onComplete: () => {
+        ball.destroy();
+        if (this.stage !== 'balltoss') return;
+
+        let knockedNow = 0;
+        const knockRadius = accuracy <= 24 ? 90 : accuracy <= 52 ? 42 : 18;
+        this.dolls.forEach((d) => {
+          if (!d.knocked && Math.abs(d.sprite.x - targetX) <= knockRadius) {
+            d.knocked = true;
+            knockedNow++;
+            this.tweens.add({
+              targets: d.sprite,
+              y: d.sprite.y + 42,
+              angle: Phaser.Math.Between(-120, 120),
+              alpha: 0.15,
+              duration: 300
+            });
+          }
+        });
+
+        if (knockedNow > 0) {
+          SoundFX.clack();
+          this.addTickets(knockedNow * 15, targetX, 130, `CRASH! +${knockedNow * 15}`);
+          if (this.dolls.every((d) => d.knocked)) {
+            this.time.delayedCall(380, () => {
+              if (this.stage === 'balltoss') this.spawnDollPyramid();
+            });
+          }
+        } else {
+          SoundFX.bump();
+          this.addTickets(10, targetX, 130, 'BOUNCE! +10');
+        }
+
+        this.time.delayedCall(260, () => {
+          this.tossBusy = false;
+        });
+      }
+    });
+  }
+
+  // ==========================================
+  // PRIZE COUNTER REDEMPTION
+  // ==========================================
+  private startPrizeRedemption(): void {
+    this.clearStage();
+    this.stage = 'prize';
+    this.controls.hide();
+    this.promptText.setText(`TOTAL TICKETS EARNED: ${this.tickets}!`);
+
+    const counter = this.add.rectangle(320, 210, 460, 150, 0x3b2820).setStrokeStyle(3, 0xf4d58d);
+    const clerk = this.add.image(200, 148, 'clerk_happy').setDisplaySize(64, 64);
+    const prize = this.add.image(420, 165, 'keepsake_nerf_gun').setDisplaySize(76, 76);
+    const label = this.add
+      .text(420, 216, 'LEGENDARY KNOCKOFF\nNERF GUN (200 TIX)', {
+        fontFamily: 'Courier New, monospace',
+        fontSize: '11px',
+        fontStyle: 'bold',
+        color: '#fde047',
+        align: 'center'
+      })
+      .setOrigin(0.5);
+
+    this.tweens.add({ targets: prize, y: 158, duration: 700, yoyo: true, repeat: -1 });
+    this.stageContainer.add([counter, clerk, prize, label]);
+
+    const highScore = this.tickets >= 200;
+    const lines = highScore
+      ? [
+          {
+            speaker: 'Arcade Clerk',
+            portrait: 'clerk_happy',
+            text: `${this.tickets} tickets?! You two completely cleaned out the machines!`,
+            pitch: 500
+          },
+          {
+            speaker: 'You',
+            portrait: 'me_cool',
+            text: 'One Legendary Knockoff Nerf Gun for the lady, please!',
+            pitch: 460
+          },
+          {
+            speaker: 'Girlfriend',
+            portrait: 'gf_happy',
+            text: 'Best First Date trophy ever! Okay, I’m officially keeping you.',
+            pitch: 640
+          }
+        ]
+      : [
+          {
+            speaker: 'Arcade Clerk',
+            portrait: 'clerk_happy',
+            text: `Hmm, ${this.tickets} tickets... normally it's 200, BUT is this your First Date?`,
+            pitch: 500
+          },
+          {
+            speaker: 'You',
+            portrait: 'me_blush',
+            text: 'Yes! After getting off a bus one stop early at Marathahalli, actually!',
+            pitch: 450
+          },
+          {
+            speaker: 'Arcade Clerk',
+            portrait: 'clerk_happy',
+            text: 'Applying the 90% Romance Discount! Take the Knockoff Nerf Gun, champs!',
+            pitch: 520
+          },
+          {
+            speaker: 'Girlfriend',
+            portrait: 'gf_blush',
+            text: 'Haha, thank you!! Best First Date ever!',
+            pitch: 640
+          }
+        ];
+
+    this.dialogue.showSequence(lines, () => {
+      this.stage = 'done';
+      this.scene.start('PhotoRevealScene', {
+        chapterId: 'ch5',
+        usedAltEnding: !highScore,
+        summaryStat: `Arcade Total: ${this.tickets} Tickets -> Nerf Gun Won!`
+      });
+    });
+  }
+
+  public update(_time: number, deltaMs: number): void {
+    const dt = deltaMs / 1000;
+
+    if (this.stage === 'shooter') {
+      this.stageTimer = Math.max(0, this.stageTimer - dt);
+      this.setHeaderStatus(`TIX ${this.tickets} | ${Math.ceil(this.stageTimer)}s`);
+
+      const vec = this.controls.getVector();
+      this.crosshair.x = Phaser.Math.Clamp(this.crosshair.x + vec.x * 230 * dt, 150, 490);
+      this.crosshair.y = Phaser.Math.Clamp(this.crosshair.y + vec.y * 190 * dt, 100, 280);
+
+      if (this.controls.consumeJustPressedA()) {
+        for (const m of this.monsters) {
+          if (m.active && Phaser.Math.Distance.Between(this.crosshair.x, this.crosshair.y, m.sprite.x, m.sprite.y) < 38) {
+            this.zapMonster(m);
+            break;
+          }
+        }
+      }
+
+      this.monsterSpawnTimer -= dt;
+      if (this.monsterSpawnTimer <= 0) {
+        const inactive = this.monsters.filter((m) => !m.active);
+        if (inactive.length > 0) {
+          const pick = Phaser.Utils.Array.GetRandom(inactive);
+          pick.active = true;
+          pick.ttl = 1.45;
+          pick.sprite.setVisible(true);
+        }
+        this.monsterSpawnTimer = 0.48;
+      }
+
+      for (const m of this.monsters) {
+        if (m.active) {
+          m.ttl -= dt;
+          if (m.ttl <= 0) {
+            m.active = false;
+            m.sprite.setVisible(false);
+          }
+        }
+      }
+
+      if (this.stageTimer <= 0) {
+        SoundFX.chime();
+        this.startMiniBowling();
+      }
+    } else if (this.stage === 'bowling') {
+      this.stageTimer = Math.max(0, this.stageTimer - dt);
+      this.setHeaderStatus(`TIX ${this.tickets} | ${Math.ceil(this.stageTimer)}s`);
+
+      if (!this.ballRolling) {
+        this.bowlingAngle += this.bowlingDir * 2.4 * dt;
+        if (this.bowlingAngle > 0.72) {
+          this.bowlingAngle = 0.72;
+          this.bowlingDir = -1;
+        } else if (this.bowlingAngle < -0.72) {
+          this.bowlingAngle = -0.72;
+          this.bowlingDir = 1;
+        }
+        this.bowlingArrow.setRotation(this.bowlingAngle);
+        this.bowlingArrow.setPosition(320 + Math.sin(this.bowlingAngle) * 24, 266);
+
+        if (this.controls.consumeJustPressedA()) {
+          this.launchBowlingBall();
+        }
+      }
+
+      if (this.stageTimer <= 0) {
+        SoundFX.chime();
+        this.startBallToss();
+      }
+    } else if (this.stage === 'balltoss') {
+      this.stageTimer = Math.max(0, this.stageTimer - dt);
+      this.setHeaderStatus(`TIX ${this.tickets} | ${Math.ceil(this.stageTimer)}s`);
+
+      this.tossPos += this.tossDir * 230 * dt;
+      if (this.tossPos > 84) {
+        this.tossPos = 84;
+        this.tossDir = -1;
+      } else if (this.tossPos < -84) {
+        this.tossPos = -84;
+        this.tossDir = 1;
+      }
+      this.tossBarCursor.setX(320 + this.tossPos);
+
+      if (!this.tossBusy && this.controls.consumeJustPressedA()) {
+        this.throwBallAtDolls();
+      }
+
+      if (this.stageTimer <= 0) {
+        SoundFX.chime();
+        this.startPrizeRedemption();
+      }
+    }
+  }
+}
