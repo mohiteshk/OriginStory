@@ -3,6 +3,8 @@ import type { Expression } from '../ui/DialogueSystem';
 
 type Ctx = CanvasRenderingContext2D;
 
+const HD_TEX_SCALE = 8;
+
 function makeCanvasTexture(
   scene: Phaser.Scene,
   key: string,
@@ -14,179 +16,341 @@ function makeCanvasTexture(
   const tex = scene.textures.createCanvas(key, width, height);
   if (!tex) return;
   const ctx = tex.getContext();
-  ctx.imageSmoothingEnabled = false;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
   draw(ctx, width, height);
   tex.refresh();
 }
 
-function px(ctx: Ctx, x: number, y: number, w: number, h: number, color: string): void {
-  ctx.fillStyle = color;
-  ctx.fillRect(Math.floor(x), Math.floor(y), Math.floor(w), Math.floor(h));
+function makeScaledTexture(
+  scene: Phaser.Scene,
+  key: string,
+  logicalW: number,
+  logicalH: number,
+  drawLogical: (ctx: Ctx, w: number, h: number) => void
+): void {
+  makeCanvasTexture(scene, key, logicalW * HD_TEX_SCALE, logicalH * HD_TEX_SCALE, (ctx) => {
+    ctx.save();
+    ctx.scale(HD_TEX_SCALE, HD_TEX_SCALE);
+    drawLogical(ctx, logicalW, logicalH);
+    ctx.restore();
+  });
 }
 
-function drawPortrait(
+function roundRect(
   ctx: Ctx,
-  role: 'me' | 'gf' | 'clerk' | 'friend',
-  expr: Expression
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+  fill?: string | CanvasGradient,
+  stroke?: string,
+  lineWidth = 0.8
 ): void {
-  // Warm backdrop
-  const bgMap: Record<string, string> = {
-    me: '#cbe4f9',
-    gf: '#fde2e4',
-    clerk: '#fef3c7',
-    friend: '#d1fae5'
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
+  if (fill) {
+    ctx.fillStyle = fill;
+    ctx.fill();
+  }
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = lineWidth;
+    ctx.stroke();
+  }
+}
+
+function ellipse(
+  ctx: Ctx,
+  cx: number,
+  cy: number,
+  rx: number,
+  ry: number,
+  fill?: string | CanvasGradient,
+  stroke?: string,
+  lineWidth = 0.8
+): void {
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+  if (fill) {
+    ctx.fillStyle = fill;
+    ctx.fill();
+  }
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = lineWidth;
+    ctx.stroke();
+  }
+}
+
+function linearGrad(ctx: Ctx, x0: number, y0: number, x1: number, y1: number, stops: [number, string][]): CanvasGradient {
+  const g = ctx.createLinearGradient(x0, y0, x1, y1);
+  for (const [offset, color] of stops) g.addColorStop(offset, color);
+  return g;
+}
+
+function radialGrad(
+  ctx: Ctx,
+  x0: number,
+  y0: number,
+  r0: number,
+  x1: number,
+  y1: number,
+  r1: number,
+  stops: [number, string][]
+): CanvasGradient {
+  const g = ctx.createRadialGradient(x0, y0, r0, x1, y1, r1);
+  for (const [offset, color] of stops) g.addColorStop(offset, color);
+  return g;
+}
+
+function drawPortrait(ctx: Ctx, role: 'me' | 'gf' | 'clerk' | 'friend', expr: Expression): void {
+  const bgStops: Record<string, [string, string]> = {
+    me: ['#dbeafe', '#93c5fd'],
+    gf: ['#ffe4e6', '#fda4af'],
+    clerk: ['#fef3c7', '#fcd34d'],
+    friend: ['#d1fae5', '#6ee7b7']
   };
-  px(ctx, 0, 0, 48, 48, bgMap[role]);
-  // Subtle pixel border shadow
-  px(ctx, 0, 44, 48, 4, '#00000022');
+  const [bgTop, bgBot] = bgStops[role];
+  ctx.fillStyle = linearGrad(ctx, 0, 0, 0, 48, [
+    [0, bgTop],
+    [1, bgBot]
+  ]);
+  ctx.fillRect(0, 0, 48, 48);
 
-  const skin = role === 'gf' ? '#f5cba7' : role === 'me' ? '#eab68b' : '#e5b887';
-  const skinShade = '#d49a6a';
+  // Soft vignette glow
+  ellipse(ctx, 24, 22, 20, 20, 'rgba(255,255,255,0.28)');
 
-  // Shoulders / shirt
-  const shirtColor =
-    role === 'me'
-      ? '#2563eb'
-      : role === 'gf'
-        ? '#e11d48'
-        : role === 'clerk'
-          ? '#f59e0b'
-          : '#059669';
-  px(ctx, 10, 36, 28, 12, shirtColor);
-  px(ctx, 18, 36, 12, 4, '#ffffff33');
+  const skin = role === 'gf' ? '#f7cfa8' : role === 'me' ? '#eeb88c' : '#e6b889';
+  const skinShade = '#d49664';
+  const shirtMap: Record<string, [string, string]> = {
+    me: ['#3b82f6', '#1d4ed8'],
+    gf: ['#f43f5e', '#be123c'],
+    clerk: ['#fbbf24', '#d97706'],
+    friend: ['#10b981', '#047857']
+  };
+  const [shirtTop, shirtBot] = shirtMap[role];
+
+  // Shoulders & shirt
+  roundRect(
+    ctx,
+    9,
+    35,
+    30,
+    15,
+    8,
+    linearGrad(ctx, 0, 35, 0, 48, [
+      [0, shirtTop],
+      [1, shirtBot]
+    ]),
+    '#1e1b2455',
+    0.7
+  );
+  // Collar highlight
+  ellipse(ctx, 24, 36.5, 6.5, 2.2, 'rgba(255,255,255,0.32)');
 
   // Neck
-  px(ctx, 20, 31, 8, 6, skinShade);
+  roundRect(ctx, 20, 30, 8, 7, 3, skinShade);
 
   // Back hair for GF
   if (role === 'gf') {
-    const hairColor = expr === 'absolute_terror' ? '#1f1629' : '#2d1e2f';
-    px(ctx, 10, 12, 28, 25, hairColor);
+    const hairDark = expr === 'absolute_terror' ? '#1c1226' : '#2f1f33';
+    roundRect(ctx, 9.5, 11, 29, 27, 10, hairDark);
     if (expr === 'absolute_terror') {
-      // Wild frizzed wet hair tufts
-      px(ctx, 7, 10, 4, 6, hairColor);
-      px(ctx, 37, 10, 4, 6, hairColor);
-      px(ctx, 9, 26, 3, 7, hairColor);
-      px(ctx, 36, 26, 3, 7, hairColor);
+      // Wild frizzed wet strands
+      ellipse(ctx, 8, 13, 3, 5, hairDark);
+      ellipse(ctx, 40, 13, 3, 5, hairDark);
+      ellipse(ctx, 9.5, 29, 2.5, 6, hairDark);
+      ellipse(ctx, 38.5, 29, 2.5, 6, hairDark);
     }
   }
 
-  // Head
-  px(ctx, 13, 12, 22, 21, skin);
-  px(ctx, 15, 31, 18, 3, skinShade);
-
   // Ears
-  px(ctx, 11, 19, 2, 5, skinShade);
-  px(ctx, 35, 19, 2, 5, skinShade);
+  ellipse(ctx, 12, 22, 2.4, 3.2, skinShade, '#1e1b2444', 0.5);
+  ellipse(ctx, 36, 22, 2.4, 3.2, skinShade, '#1e1b2444', 0.5);
 
-  // Hair front
+  // Head with gentle radial shading
+  roundRect(
+    ctx,
+    12.5,
+    11,
+    23,
+    22.5,
+    9.5,
+    radialGrad(ctx, 21, 18, 2, 24, 22, 16, [
+      [0, skin],
+      [0.85, skin],
+      [1, skinShade]
+    ]),
+    '#2b181066',
+    0.7
+  );
+
+  // Front hair
   if (role === 'me') {
-    px(ctx, 12, 7, 24, 8, '#1e1b24');
-    px(ctx, 14, 5, 16, 4, '#2d2638');
-    px(ctx, 11, 11, 4, 7, '#1e1b24');
-    px(ctx, 33, 11, 4, 6, '#1e1b24');
-    // Messy tuft
-    px(ctx, 19, 13, 4, 3, '#1e1b24');
-    px(ctx, 26, 12, 3, 3, '#1e1b24');
+    const hGrad = linearGrad(ctx, 12, 4, 36, 17, [
+      [0, '#2e263b'],
+      [1, '#191620']
+    ]);
+    roundRect(ctx, 11.5, 6, 25, 9, 5, hGrad);
+    ellipse(ctx, 22, 7.5, 10, 4.2, '#2a2335');
+    roundRect(ctx, 11, 11, 3.8, 7.5, 2, '#1c1824');
+    roundRect(ctx, 33.2, 11, 3.8, 7, 2, '#1c1824');
+    // Messy hair tufts
+    ellipse(ctx, 20, 13.8, 3, 2, '#1c1824');
+    ellipse(ctx, 27, 13.2, 2.5, 1.8, '#1c1824');
   } else if (role === 'gf') {
-    px(ctx, 12, 7, 24, 7, '#2d1e2f');
-    px(ctx, 13, 12, 6, 4, '#2d1e2f');
-    px(ctx, 29, 12, 6, 4, '#2d1e2f');
-    // Cute yellow hair clip
-    px(ctx, 31, 10, 4, 2, '#fbbf24');
+    const hGrad = linearGrad(ctx, 12, 6, 36, 16, [
+      [0, '#3e2942'],
+      [1, '#261829']
+    ]);
+    roundRect(ctx, 11.5, 6.5, 25, 8, 5, hGrad);
+    ellipse(ctx, 16, 13, 5, 3, '#2d1e2f');
+    ellipse(ctx, 32, 13, 5, 3, '#2d1e2f');
+    // Cute golden hair clip
+    roundRect(ctx, 30.5, 9.5, 4.8, 2, 1, '#fbbf24', '#92400e', 0.4);
   } else if (role === 'clerk') {
-    // Cap
-    px(ctx, 11, 6, 26, 7, '#dc2626');
-    px(ctx, 12, 11, 28, 3, '#b91c1c');
+    roundRect(ctx, 11, 5.5, 26, 8, 5, '#ef4444', '#7f1d1d', 0.6);
+    roundRect(ctx, 12, 11, 29, 3.2, 1.5, '#b91c1c', '#7f1d1d', 0.5);
   } else {
-    px(ctx, 12, 8, 24, 6, '#3f2e21');
+    roundRect(ctx, 11.5, 7, 25, 7.5, 4.5, '#423023');
   }
 
   // Eyes & expressions
   if (expr === 'cool') {
-    // Sunglasses!
-    px(ctx, 14, 18, 9, 6, '#111827');
-    px(ctx, 25, 18, 9, 6, '#111827');
-    px(ctx, 22, 19, 4, 2, '#111827');
-    px(ctx, 15, 19, 3, 1, '#93c5fd');
-    px(ctx, 26, 19, 3, 1, '#93c5fd');
+    roundRect(ctx, 13.5, 17.5, 9.5, 6, 2, '#111827', '#374151', 0.5);
+    roundRect(ctx, 25, 17.5, 9.5, 6, 2, '#111827', '#374151', 0.5);
+    ctx.fillStyle = '#111827';
+    ctx.fillRect(22.5, 19.2, 3, 1.6);
+    ctx.strokeStyle = '#93c5fd';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(15, 19);
+    ctx.lineTo(18.5, 19);
+    ctx.moveTo(26.5, 19);
+    ctx.lineTo(30, 19);
+    ctx.stroke();
   } else if (expr === 'squint') {
-    px(ctx, 16, 20, 5, 2, '#1f2937');
-    px(ctx, 27, 20, 5, 2, '#1f2937');
-    px(ctx, 16, 17, 5, 1, '#1f2937');
-    px(ctx, 27, 17, 5, 1, '#1f2937');
+    ctx.strokeStyle = '#1f2937';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(15.5, 20.5);
+    ctx.lineTo(20.5, 20.5);
+    ctx.moveTo(27.5, 20.5);
+    ctx.lineTo(32.5, 20.5);
+    ctx.moveTo(15.5, 17);
+    ctx.lineTo(20.5, 17.6);
+    ctx.moveTo(27.5, 17.6);
+    ctx.lineTo(32.5, 17);
+    ctx.stroke();
   } else if (expr === 'terrified' || expr === 'absolute_terror') {
-    // Wide white eyes with tiny pupils
-    px(ctx, 15, 17, 6, 6, '#ffffff');
-    px(ctx, 27, 17, 6, 6, '#ffffff');
-    px(ctx, 17, 19, 2, 2, '#111827');
-    px(ctx, 29, 19, 2, 2, '#111827');
-    // Raised eyebrows
-    px(ctx, 15, 14, 6, 1, '#1f2937');
-    px(ctx, 27, 14, 6, 1, '#1f2937');
+    ellipse(ctx, 18, 20, 3.2, 3.4, '#ffffff', '#1f2937', 0.6);
+    ellipse(ctx, 30, 20, 3.2, 3.4, '#ffffff', '#1f2937', 0.6);
+    ellipse(ctx, 18, 20.2, 1.2, 1.2, '#111827');
+    ellipse(ctx, 30, 20.2, 1.2, 1.2, '#111827');
+    ctx.strokeStyle = '#1f2937';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(18, 15.5, 3, Math.PI * 1.1, Math.PI * 1.9);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(30, 15.5, 3, Math.PI * 1.1, Math.PI * 1.9);
+    ctx.stroke();
   } else {
-    // Normal bright eyes
-    px(ctx, 16, 18, 4, 5, '#ffffff');
-    px(ctx, 28, 18, 4, 5, '#ffffff');
-    px(ctx, 17, 19, 3, 4, '#1f2937');
-    px(ctx, 28, 19, 3, 4, '#1f2937');
-    px(ctx, 18, 19, 1, 1, '#ffffff');
-    px(ctx, 29, 19, 1, 1, '#ffffff');
-    // Brows
+    // Expressive rounded eyes with highlights
+    ellipse(ctx, 18, 20.5, 2.3, 2.7, '#ffffff');
+    ellipse(ctx, 30, 20.5, 2.3, 2.7, '#ffffff');
+    ellipse(ctx, 18.2, 20.8, 1.6, 2.0, '#1f2937');
+    ellipse(ctx, 29.8, 20.8, 1.6, 2.0, '#1f2937');
+    ellipse(ctx, 18.8, 19.9, 0.6, 0.6, '#ffffff');
+    ellipse(ctx, 30.4, 19.9, 0.6, 0.6, '#ffffff');
+
+    ctx.strokeStyle = '#1f2937';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
     if (expr === 'smirk') {
-      px(ctx, 16, 15, 5, 1, '#1f2937');
-      px(ctx, 27, 16, 5, 1, '#1f2937');
+      ctx.moveTo(15.5, 16.2);
+      ctx.lineTo(20.5, 15.5);
+      ctx.moveTo(27.5, 16.8);
+      ctx.lineTo(32.5, 16.2);
     } else if (expr === 'mildly_nervous') {
-      px(ctx, 15, 16, 5, 1, '#1f2937');
-      px(ctx, 28, 15, 5, 1, '#1f2937');
+      ctx.moveTo(15.5, 17);
+      ctx.lineTo(20.5, 15.8);
+      ctx.moveTo(27.5, 15.8);
+      ctx.lineTo(32.5, 17);
     } else {
-      px(ctx, 16, 16, 4, 1, '#1f2937');
-      px(ctx, 28, 16, 4, 1, '#1f2937');
+      ctx.moveTo(15.8, 16.4);
+      ctx.lineTo(20.2, 16.4);
+      ctx.moveTo(27.8, 16.4);
+      ctx.lineTo(32.2, 16.4);
     }
+    ctx.stroke();
   }
 
-  // Blush
+  // Soft cheek blush
   if (expr === 'blush' || expr === 'happy') {
-    px(ctx, 14, 24, 4, 2, '#fb7185aa');
-    px(ctx, 30, 24, 4, 2, '#fb7185aa');
+    ellipse(ctx, 15.5, 24.5, 2.6, 1.4, 'rgba(251,113,133,0.48)');
+    ellipse(ctx, 32.5, 24.5, 2.6, 1.4, 'rgba(251,113,133,0.48)');
   }
 
   // Mouth
+  ctx.strokeStyle = '#7f1d1d';
+  ctx.lineWidth = 1.2;
   if (expr === 'happy' || expr === 'cool' || expr === 'blush') {
-    px(ctx, 20, 27, 8, 2, '#7f1d1d');
-    px(ctx, 21, 28, 6, 2, '#ffffff');
+    ctx.beginPath();
+    ctx.arc(24, 26.2, 4.2, 0.15 * Math.PI, 0.85 * Math.PI);
+    ctx.closePath();
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.stroke();
   } else if (expr === 'smirk') {
-    px(ctx, 21, 28, 6, 1, '#7f1d1d');
-    px(ctx, 27, 27, 2, 1, '#7f1d1d');
+    ctx.beginPath();
+    ctx.moveTo(20.5, 28);
+    ctx.quadraticCurveTo(25, 28.8, 28.2, 26.8);
+    ctx.stroke();
   } else if (expr === 'squint') {
-    px(ctx, 21, 28, 6, 1, '#7f1d1d');
+    ctx.beginPath();
+    ctx.moveTo(20.5, 28);
+    ctx.lineTo(27.5, 28);
+    ctx.stroke();
   } else if (expr === 'mildly_nervous') {
-    px(ctx, 20, 28, 3, 1, '#7f1d1d');
-    px(ctx, 23, 27, 2, 1, '#7f1d1d');
-    px(ctx, 25, 28, 3, 1, '#7f1d1d');
+    ctx.beginPath();
+    ctx.moveTo(19.5, 28.2);
+    ctx.quadraticCurveTo(21.5, 27.2, 23.5, 28.2);
+    ctx.quadraticCurveTo(25.5, 29.2, 28.5, 27.8);
+    ctx.stroke();
   } else if (expr === 'terrified') {
-    px(ctx, 21, 26, 6, 4, '#7f1d1d');
-    px(ctx, 22, 27, 4, 2, '#ef4444');
+    ellipse(ctx, 24, 28, 3, 2.3, '#ef4444', '#7f1d1d', 0.9);
   } else if (expr === 'absolute_terror') {
-    px(ctx, 19, 25, 10, 6, '#7f1d1d');
-    px(ctx, 20, 26, 8, 1, '#ffffff');
-    px(ctx, 20, 29, 8, 1, '#ffffff');
+    roundRect(ctx, 19, 25.5, 10, 5.5, 2.5, '#7f1d1d', '#450a0a', 0.8);
+    roundRect(ctx, 20.2, 26.2, 7.6, 1.2, 0.5, '#ffffff');
+    roundRect(ctx, 20.2, 29.2, 7.6, 1.2, 0.5, '#ffffff');
   }
 
-  // Sweat / water drops for nervous & terror states
+  // Sweat drops for nervous & terror states
+  const drawDrop = (dx: number, dy: number, s = 1) => {
+    ctx.beginPath();
+    ctx.moveTo(dx, dy);
+    ctx.quadraticCurveTo(dx + 2.4 * s, dy + 3.2 * s, dx, dy + 4.8 * s);
+    ctx.quadraticCurveTo(dx - 2.4 * s, dy + 3.2 * s, dx, dy);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fill();
+    ellipse(ctx, dx - 0.5 * s, dy + 2.7 * s, 0.5 * s, 0.9 * s, '#e0f2fe');
+  };
   if (expr === 'mildly_nervous' || expr === 'terrified' || expr === 'absolute_terror') {
-    px(ctx, 37, 13, 3, 5, '#38bdf8');
-    px(ctx, 38, 12, 1, 2, '#e0f2fe');
+    drawDrop(38.5, 12.5, 1);
   }
   if (expr === 'absolute_terror') {
-    px(ctx, 7, 15, 3, 5, '#38bdf8');
-    px(ctx, 39, 23, 3, 4, '#38bdf8');
+    drawDrop(8.5, 15, 0.95);
+    drawDrop(40, 23, 0.85);
   }
 }
 
 function drawWalkSheet(ctx: Ctx, role: 'me' | 'gf'): void {
-  // 4 columns (frames), 4 rows (0=down, 1=left, 2=right, 3=up), each frame 16x24
-  const skin = role === 'gf' ? '#f5cba7' : '#eab68b';
+  const skin = role === 'gf' ? '#f7cfa8' : '#eeb88c';
   const hair = role === 'gf' ? '#2d1e2f' : '#1e1b24';
   const shirt = role === 'gf' ? '#e11d48' : '#2563eb';
   const pants = role === 'gf' ? '#1e3a8a' : '#374151';
@@ -195,46 +359,39 @@ function drawWalkSheet(ctx: Ctx, role: 'me' | 'gf'): void {
     for (let col = 0; col < 4; col++) {
       const ox = col * 16;
       const oy = row * 24;
-      const bob = col % 2 === 1 ? -1 : 0;
-      const step = col === 1 ? 1 : col === 3 ? -1 : 0;
+      const bob = col % 2 === 1 ? -0.8 : 0;
+      const step = col === 1 ? 1.1 : col === 3 ? -1.1 : 0;
 
-      // Shadow
-      px(ctx, ox + 4, oy + 21, 8, 2, '#00000044');
+      // Ground shadow
+      ellipse(ctx, ox + 8, oy + 22, 4.5, 1.4, 'rgba(0,0,0,0.28)');
 
       // Legs
-      px(ctx, ox + 5, oy + 16 + (step > 0 ? -1 : 0), 2, 5, pants);
-      px(ctx, ox + 9, oy + 16 + (step < 0 ? -1 : 0), 2, 5, pants);
+      roundRect(ctx, ox + 5, oy + 16 + (step > 0 ? -1 : 0), 2.5, 5.5, 1, pants);
+      roundRect(ctx, ox + 8.5, oy + 16 + (step < 0 ? -1 : 0), 2.5, 5.5, 1, pants);
 
       // Torso
-      px(ctx, ox + 4, oy + 10 + bob, 8, 7, shirt);
+      roundRect(ctx, ox + 4, oy + 9.5 + bob, 8, 7.5, 2.2, shirt, '#1e1b2455', 0.4);
 
       // Arms
-      px(ctx, ox + 2, oy + 10 + bob + step, 2, 5, skin);
-      px(ctx, ox + 12, oy + 10 + bob - step, 2, 5, skin);
+      roundRect(ctx, ox + 2, oy + 10 + bob + step, 2.2, 5.2, 1, skin);
+      roundRect(ctx, ox + 11.8, oy + 10 + bob - step, 2.2, 5.2, 1, skin);
 
-      // Head
-      px(ctx, ox + 4, oy + 2 + bob, 8, 8, skin);
-      px(ctx, ox + 3, oy + 1 + bob, 10, 4, hair);
-
+      // Head & Hair
       if (role === 'gf') {
-        px(ctx, ox + 3, oy + 4 + bob, 2, 7, hair);
-        px(ctx, ox + 11, oy + 4 + bob, 2, 7, hair);
+        roundRect(ctx, ox + 3.2, oy + 3.5 + bob, 9.6, 8.2, 3, hair);
       }
+      roundRect(ctx, ox + 4, oy + 2 + bob, 8, 8, 3.2, skin, '#2b181055', 0.4);
+      roundRect(ctx, ox + 3.3, oy + 1.2 + bob, 9.4, 3.6, 2, hair);
 
-      // Direction face details
       if (row === 0) {
-        // Down
-        px(ctx, ox + 5, oy + 6 + bob, 2, 2, '#111827');
-        px(ctx, ox + 9, oy + 6 + bob, 2, 2, '#111827');
+        ellipse(ctx, ox + 6, oy + 6.5 + bob, 0.8, 1, '#111827');
+        ellipse(ctx, ox + 10, oy + 6.5 + bob, 0.8, 1, '#111827');
       } else if (row === 1) {
-        // Left
-        px(ctx, ox + 4, oy + 6 + bob, 2, 2, '#111827');
+        ellipse(ctx, ox + 5, oy + 6.5 + bob, 0.8, 1, '#111827');
       } else if (row === 2) {
-        // Right
-        px(ctx, ox + 10, oy + 6 + bob, 2, 2, '#111827');
+        ellipse(ctx, ox + 11, oy + 6.5 + bob, 0.8, 1, '#111827');
       } else {
-        // Up (hair covers back of head)
-        px(ctx, ox + 4, oy + 3 + bob, 8, 6, hair);
+        roundRect(ctx, ox + 3.8, oy + 2.6 + bob, 8.4, 6.8, 2.8, hair);
       }
     }
   }
@@ -243,7 +400,7 @@ function drawWalkSheet(ctx: Ctx, role: 'me' | 'gf'): void {
 export function generateAllProceduralAssets(scene: Phaser.Scene): void {
   const meExprs: Expression[] = ['happy', 'smirk', 'squint', 'terrified', 'blush', 'cool'];
   meExprs.forEach((expr) => {
-    makeCanvasTexture(scene, `me_${expr}`, 48, 48, (ctx) => drawPortrait(ctx, 'me', expr));
+    makeScaledTexture(scene, `me_${expr}`, 48, 48, (ctx) => drawPortrait(ctx, 'me', expr));
   });
 
   const gfExprs: Expression[] = [
@@ -256,348 +413,475 @@ export function generateAllProceduralAssets(scene: Phaser.Scene): void {
     'blush'
   ];
   gfExprs.forEach((expr) => {
-    makeCanvasTexture(scene, `gf_${expr}`, 48, 48, (ctx) => drawPortrait(ctx, 'gf', expr));
+    makeScaledTexture(scene, `gf_${expr}`, 48, 48, (ctx) => drawPortrait(ctx, 'gf', expr));
   });
 
-  makeCanvasTexture(scene, 'clerk_happy', 48, 48, (ctx) => drawPortrait(ctx, 'clerk', 'happy'));
-  makeCanvasTexture(scene, 'friend_smirk', 48, 48, (ctx) => drawPortrait(ctx, 'friend', 'smirk'));
+  makeScaledTexture(scene, 'clerk_happy', 48, 48, (ctx) => drawPortrait(ctx, 'clerk', 'happy'));
+  makeScaledTexture(scene, 'friend_smirk', 48, 48, (ctx) => drawPortrait(ctx, 'friend', 'smirk'));
 
-  // Walk sheets (if not dropped in)
+  // High-res walk sheets (512x768 -> 128x192 per frame)
   if (!scene.textures.exists('me_walk')) {
-    makeCanvasTexture(scene, 'me_walk', 64, 96, (ctx) => drawWalkSheet(ctx, 'me'));
+    makeScaledTexture(scene, 'me_walk', 64, 96, (ctx) => drawWalkSheet(ctx, 'me'));
     const tex = scene.textures.get('me_walk');
-    scene.textures.addSpriteSheet('me_walk', tex, { frameWidth: 16, frameHeight: 24 });
+    scene.textures.addSpriteSheet('me_walk', tex, {
+      frameWidth: 16 * HD_TEX_SCALE,
+      frameHeight: 24 * HD_TEX_SCALE
+    });
   }
   if (!scene.textures.exists('gf_walk')) {
-    makeCanvasTexture(scene, 'gf_walk', 64, 96, (ctx) => drawWalkSheet(ctx, 'gf'));
+    makeScaledTexture(scene, 'gf_walk', 64, 96, (ctx) => drawWalkSheet(ctx, 'gf'));
     const tex = scene.textures.get('gf_walk');
-    scene.textures.addSpriteSheet('gf_walk', tex, { frameWidth: 16, frameHeight: 24 });
+    scene.textures.addSpriteSheet('gf_walk', tex, {
+      frameWidth: 16 * HD_TEX_SCALE,
+      frameHeight: 24 * HD_TEX_SCALE
+    });
   }
 
   // Shirtless flexing sprite with sunglasses
-  makeCanvasTexture(scene, 'me_flex', 24, 28, (ctx) => {
-    px(ctx, 7, 24, 10, 2, '#00000044');
-    // Shorts
-    px(ctx, 7, 18, 10, 6, '#1d4ed8');
-    // Legs
-    px(ctx, 8, 22, 3, 4, '#eab68b');
-    px(ctx, 13, 22, 3, 4, '#eab68b');
+  makeScaledTexture(scene, 'me_flex', 24, 28, (ctx) => {
+    ellipse(ctx, 12, 25.5, 5.5, 1.5, 'rgba(0,0,0,0.28)');
+    roundRect(ctx, 7, 17.5, 10, 6.5, 2, '#1d4ed8', '#1e3a8a', 0.5);
+    roundRect(ctx, 8, 22, 3, 4.2, 1.2, '#eab68b');
+    roundRect(ctx, 13, 22, 3, 4.2, 1.2, '#eab68b');
     // Buff torso
-    px(ctx, 6, 10, 12, 9, '#eab68b');
-    px(ctx, 8, 12, 3, 2, '#d49a6a');
-    px(ctx, 13, 12, 3, 2, '#d49a6a');
+    roundRect(ctx, 6, 9.5, 12, 9.5, 3, '#eab68b', '#c98a5b', 0.5);
+    roundRect(ctx, 8, 11.5, 3.2, 2, 1, '#d49a6a');
+    roundRect(ctx, 12.8, 11.5, 3.2, 2, 1, '#d49a6a');
     // Flexed arms
-    px(ctx, 2, 7, 4, 5, '#eab68b');
-    px(ctx, 4, 10, 3, 3, '#eab68b');
-    px(ctx, 18, 7, 4, 5, '#eab68b');
-    px(ctx, 17, 10, 3, 3, '#eab68b');
+    roundRect(ctx, 2, 7, 4.2, 5.2, 1.8, '#eab68b');
+    roundRect(ctx, 4, 10, 3.2, 3, 1.2, '#eab68b');
+    roundRect(ctx, 17.8, 7, 4.2, 5.2, 1.8, '#eab68b');
+    roundRect(ctx, 16.8, 10, 3.2, 3, 1.2, '#eab68b');
     // Head + shades
-    px(ctx, 8, 3, 8, 7, '#eab68b');
-    px(ctx, 7, 1, 10, 3, '#1e1b24');
-    px(ctx, 8, 5, 8, 2, '#111827');
-    px(ctx, 9, 5, 2, 1, '#93c5fd');
-    px(ctx, 13, 5, 2, 1, '#93c5fd');
+    roundRect(ctx, 8, 3, 8, 7.2, 3, '#eab68b');
+    roundRect(ctx, 7.2, 1.2, 9.6, 3.2, 1.8, '#1e1b24');
+    roundRect(ctx, 7.8, 5, 8.4, 2.2, 0.8, '#111827');
+    ctx.fillStyle = '#93c5fd';
+    ctx.fillRect(8.8, 5.4, 2, 0.8);
+    ctx.fillRect(13.2, 5.4, 2, 0.8);
     // Sparkles
-    px(ctx, 1, 3, 2, 2, '#fde047');
-    px(ctx, 21, 2, 2, 2, '#fde047');
+    ellipse(ctx, 2, 3.5, 1.3, 1.3, '#fde047');
+    ellipse(ctx, 22, 2.5, 1.3, 1.3, '#fde047');
   });
 
-  // Keepsakes (32x32)
-  makeCanvasTexture(scene, 'keepsake_raft_paddle', 32, 32, (ctx) => {
-    px(ctx, 6, 22, 10, 6, '#2563eb');
-    px(ctx, 5, 24, 9, 5, '#3b82f6');
-    for (let i = 0; i < 16; i++) {
-      px(ctx, 13 + i * 0.7, 22 - i, 3, 3, '#b45309');
-    }
-    px(ctx, 23, 5, 5, 3, '#f59e0b');
+  // Keepsakes (256x256)
+  makeScaledTexture(scene, 'keepsake_raft_paddle', 32, 32, (ctx) => {
+    ctx.save();
+    ctx.translate(16, 16);
+    ctx.rotate(-Math.PI / 4);
+    roundRect(ctx, -12, -3.5, 11, 7, 2.5, '#2563eb', '#1e3a8a', 0.7);
+    roundRect(ctx, -10.5, -2, 7.5, 2.2, 1, '#60a5fa');
+    roundRect(ctx, -2, -1.3, 14, 2.6, 1.2, '#b45309', '#78350f', 0.6);
+    roundRect(ctx, 10.5, -2.5, 4, 5, 1.5, '#f59e0b', '#92400e', 0.6);
+    ctx.restore();
   });
 
-  makeCanvasTexture(scene, 'keepsake_carrom_striker', 32, 32, (ctx) => {
-    px(ctx, 6, 6, 20, 20, '#fef3c7');
-    px(ctx, 8, 4, 16, 24, '#fef3c7');
-    px(ctx, 4, 8, 24, 16, '#fef3c7');
-    px(ctx, 9, 9, 14, 14, '#f59e0b');
-    px(ctx, 12, 12, 8, 8, '#dc2626');
-    px(ctx, 15, 11, 2, 10, '#fffbeb');
-    px(ctx, 11, 15, 10, 2, '#fffbeb');
+  makeScaledTexture(scene, 'keepsake_carrom_striker', 32, 32, (ctx) => {
+    ellipse(ctx, 16, 16, 12.5, 12.5, '#fef3c7', '#92400e', 0.9);
+    ellipse(ctx, 16, 16, 8.5, 8.5, '#f59e0b', '#b45309', 0.7);
+    ellipse(ctx, 16, 16, 4.5, 4.5, '#dc2626');
+    ctx.fillStyle = '#fffbeb';
+    ctx.fillRect(15, 11.2, 2, 9.6);
+    ctx.fillRect(11.2, 15, 9.6, 2);
   });
 
-  makeCanvasTexture(scene, 'keepsake_water_bottles', 32, 32, (ctx) => {
-    // Two plastic water bottles
-    px(ctx, 5, 9, 9, 19, '#bae6fd');
-    px(ctx, 7, 5, 5, 4, '#2563eb');
-    px(ctx, 6, 15, 7, 5, '#0284c7');
-    px(ctx, 17, 10, 9, 18, '#e0f2fe');
-    px(ctx, 19, 6, 5, 4, '#2563eb');
-    px(ctx, 18, 16, 7, 5, '#0284c7');
+  makeScaledTexture(scene, 'keepsake_water_bottles', 32, 32, (ctx) => {
+    // Two glossy water bottles
+    roundRect(ctx, 5, 9, 9.5, 19, 3, '#bae6fd', '#0284c7', 0.7);
+    roundRect(ctx, 7.2, 5, 5, 4.2, 1.2, '#2563eb');
+    roundRect(ctx, 5.5, 15, 8.5, 5, 1, '#0284c7');
+    roundRect(ctx, 17.5, 10, 9.5, 18, 3, '#e0f2fe', '#0284c7', 0.7);
+    roundRect(ctx, 19.7, 6, 5, 4.2, 1.2, '#2563eb');
+    roundRect(ctx, 18, 16, 8.5, 5, 1, '#0284c7');
+    ctx.fillStyle = 'rgba(255,255,255,0.6)';
+    ctx.fillRect(6.8, 10.5, 1.4, 14);
+    ctx.fillRect(19.3, 11.5, 1.4, 13);
   });
 
-  makeCanvasTexture(scene, 'keepsake_bus_ticket', 32, 32, (ctx) => {
-    px(ctx, 4, 8, 24, 16, '#fde68a');
-    px(ctx, 4, 8, 24, 4, '#db2777');
-    px(ctx, 7, 14, 14, 2, '#78350f');
-    px(ctx, 7, 18, 18, 2, '#78350f');
-    px(ctx, 22, 14, 3, 2, '#dc2626');
+  makeScaledTexture(scene, 'keepsake_bus_ticket', 32, 32, (ctx) => {
+    roundRect(ctx, 3.5, 8, 25, 16, 2.5, '#fde68a', '#92400e', 0.8);
+    roundRect(ctx, 3.5, 8, 25, 4.5, 2, '#db2777');
+    roundRect(ctx, 6.5, 14.5, 14, 2, 1, '#78350f');
+    roundRect(ctx, 6.5, 18.5, 18, 2, 1, '#78350f');
+    ellipse(ctx, 24, 15.5, 1.8, 1.8, '#dc2626');
   });
 
-  makeCanvasTexture(scene, 'keepsake_nerf_gun', 32, 32, (ctx) => {
-    px(ctx, 4, 11, 22, 8, '#f97316');
-    px(ctx, 24, 12, 5, 5, '#ef4444');
-    px(ctx, 7, 19, 5, 8, '#1d4ed8');
-    px(ctx, 12, 13, 10, 3, '#facc15');
-    px(ctx, 9, 9, 6, 3, '#2563eb');
+  makeScaledTexture(scene, 'keepsake_nerf_gun', 32, 32, (ctx) => {
+    roundRect(ctx, 4, 11, 22, 8.5, 2.5, '#f97316', '#9a3412', 0.7);
+    roundRect(ctx, 24, 12, 5.5, 5.5, 1.5, '#ef4444');
+    roundRect(ctx, 7, 18.5, 5.2, 8.5, 1.8, '#1d4ed8');
+    roundRect(ctx, 11.5, 13.5, 11, 3, 1, '#facc15');
+    roundRect(ctx, 9, 8.5, 6.5, 3, 1, '#2563eb');
   });
 
   // Chapter 1 rafting assets
-  makeCanvasTexture(scene, 'raft', 36, 44, (ctx) => {
-    // Yellow inflatable raft with two passengers
-    px(ctx, 4, 4, 28, 36, '#f59e0b');
-    px(ctx, 2, 8, 32, 28, '#fbbf24');
-    px(ctx, 7, 9, 22, 26, '#92400e');
-    // GF in front (panicking)
-    px(ctx, 13, 10, 10, 8, '#e11d48');
-    px(ctx, 14, 6, 8, 6, '#f5cba7');
-    px(ctx, 13, 5, 10, 3, '#2d1e2f');
-    // Me in back (steering happily)
-    px(ctx, 13, 24, 10, 8, '#2563eb');
-    px(ctx, 14, 20, 8, 6, '#eab68b');
-    px(ctx, 13, 19, 10, 3, '#1e1b24');
+  makeScaledTexture(scene, 'raft', 36, 44, (ctx) => {
+    roundRect(ctx, 3, 3, 30, 38, 12, '#f59e0b', '#92400e', 1);
+    roundRect(ctx, 5, 5.5, 26, 33, 10, '#fbbf24');
+    roundRect(ctx, 8, 9, 20, 26, 7, '#92400e');
+    // GF in front
+    roundRect(ctx, 13, 10.5, 10, 7.5, 2.5, '#e11d48');
+    ellipse(ctx, 18, 8.5, 4.2, 3.8, '#f5cba7');
+    roundRect(ctx, 13.5, 4.5, 9, 3.5, 2, '#2d1e2f');
+    // Me in back
+    roundRect(ctx, 13, 24, 10, 7.5, 2.5, '#2563eb');
+    ellipse(ctx, 18, 22, 4.2, 3.8, '#eab68b');
+    roundRect(ctx, 13.5, 18, 9, 3.5, 2, '#1e1b24');
     // Paddle
-    px(ctx, 0, 26, 36, 2, '#78350f');
+    roundRect(ctx, 0.5, 26, 35, 2.2, 1, '#78350f');
   });
 
-  makeCanvasTexture(scene, 'splash', 28, 28, (ctx) => {
-    px(ctx, 4, 12, 20, 12, '#38bdf8aa');
-    px(ctx, 8, 6, 12, 14, '#7dd3fccc');
-    px(ctx, 10, 4, 8, 8, '#ffffff');
-    px(ctx, 4, 8, 4, 4, '#ffffff');
-    px(ctx, 20, 8, 4, 4, '#ffffff');
+  makeScaledTexture(scene, 'splash', 28, 28, (ctx) => {
+    ellipse(ctx, 14, 16, 11, 7, 'rgba(56,189,248,0.68)');
+    ellipse(ctx, 14, 12, 8, 7, 'rgba(125,211,252,0.82)');
+    ellipse(ctx, 14, 8, 4.5, 4, '#ffffff');
+    ellipse(ctx, 6.5, 10, 2.5, 2.5, '#ffffff');
+    ellipse(ctx, 21.5, 10, 2.5, 2.5, '#ffffff');
   });
 
-  makeCanvasTexture(scene, 'waterfall', 52, 44, (ctx) => {
-    px(ctx, 0, 0, 52, 10, '#6b7280');
-    px(ctx, 4, 6, 44, 32, '#38bdf8');
-    px(ctx, 8, 8, 8, 28, '#bae6fd');
-    px(ctx, 24, 8, 6, 28, '#e0f2fe');
-    px(ctx, 36, 8, 8, 28, '#bae6fd');
-    px(ctx, 2, 34, 48, 8, '#ffffffcc');
+  makeScaledTexture(scene, 'waterfall', 52, 44, (ctx) => {
+    roundRect(ctx, 0, 0, 52, 11, 4, '#6b7280', '#374151', 0.8);
+    roundRect(
+      ctx,
+      4,
+      6,
+      44,
+      33,
+      4,
+      linearGrad(ctx, 0, 6, 0, 39, [
+        [0, '#38bdf8'],
+        [1, '#bae6fd']
+      ])
+    );
+    roundRect(ctx, 8, 8, 8, 28, 3, 'rgba(224,242,254,0.85)');
+    roundRect(ctx, 23, 8, 6, 28, 3, 'rgba(255,255,255,0.85)');
+    roundRect(ctx, 36, 8, 8, 28, 3, 'rgba(224,242,254,0.85)');
+    ellipse(ctx, 26, 38, 23, 4.5, 'rgba(255,255,255,0.85)');
   });
 
-  makeCanvasTexture(scene, 'river_rock', 28, 24, (ctx) => {
-    px(ctx, 4, 6, 20, 14, '#4b5563');
-    px(ctx, 2, 10, 24, 10, '#6b7280');
-    px(ctx, 6, 4, 14, 6, '#9ca3af');
-    px(ctx, 4, 18, 20, 4, '#bae6fd99');
+  makeScaledTexture(scene, 'river_rock', 28, 24, (ctx) => {
+    ellipse(ctx, 14, 17, 11.5, 4.5, 'rgba(186,230,253,0.65)');
+    ellipse(ctx, 14, 13.5, 11, 6.5, '#4b5563', '#1f2937', 0.7);
+    ellipse(ctx, 13, 10.5, 8.5, 5, '#6b7280');
+    ellipse(ctx, 12, 8.5, 5, 2.5, '#9ca3af');
   });
 
   // Chapter 2 Carrom assets
-  makeCanvasTexture(scene, 'carrom_striker', 24, 24, (ctx) => {
-    px(ctx, 5, 1, 14, 22, '#fef08a');
-    px(ctx, 1, 5, 22, 14, '#fef08a');
-    px(ctx, 3, 3, 18, 18, '#fef08a');
-    px(ctx, 6, 6, 12, 12, '#f59e0b');
-    px(ctx, 9, 9, 6, 6, '#dc2626');
+  makeScaledTexture(scene, 'carrom_striker', 24, 24, (ctx) => {
+    ellipse(
+      ctx,
+      12,
+      12,
+      11,
+      11,
+      radialGrad(ctx, 9, 9, 1, 12, 12, 11, [
+        [0, '#fef9c3'],
+        [1, '#eab308']
+      ]),
+      '#854d0e',
+      0.8
+    );
+    ellipse(ctx, 12, 12, 7.2, 7.2, '#f59e0b', '#b45309', 0.6);
+    ellipse(ctx, 12, 12, 3.2, 3.2, '#dc2626');
   });
 
-  makeCanvasTexture(scene, 'coin_white', 16, 16, (ctx) => {
-    px(ctx, 3, 1, 10, 14, '#f8fafc');
-    px(ctx, 1, 3, 14, 10, '#f8fafc');
-    px(ctx, 4, 4, 8, 8, '#e2e8f0');
-    px(ctx, 6, 6, 4, 4, '#cbd5e1');
+  makeScaledTexture(scene, 'coin_white', 16, 16, (ctx) => {
+    ellipse(ctx, 8, 8, 7, 7, '#f8fafc', '#94a3b8', 0.8);
+    ellipse(ctx, 8, 8, 4.8, 4.8, '#e2e8f0', '#cbd5e1', 0.6);
+    ellipse(ctx, 8, 8, 2.2, 2.2, '#cbd5e1');
   });
 
-  makeCanvasTexture(scene, 'coin_black', 16, 16, (ctx) => {
-    px(ctx, 3, 1, 10, 14, '#1e293b');
-    px(ctx, 1, 3, 14, 10, '#1e293b');
-    px(ctx, 4, 4, 8, 8, '#334155');
-    px(ctx, 6, 6, 4, 4, '#0f172a');
+  makeScaledTexture(scene, 'coin_black', 16, 16, (ctx) => {
+    ellipse(ctx, 8, 8, 7, 7, '#1e293b', '#0f172a', 0.8);
+    ellipse(ctx, 8, 8, 4.8, 4.8, '#334155', '#1e293b', 0.6);
+    ellipse(ctx, 8, 8, 2.2, 2.2, '#0f172a');
   });
 
-  makeCanvasTexture(scene, 'coin_queen', 16, 16, (ctx) => {
-    px(ctx, 3, 1, 10, 14, '#e11d48');
-    px(ctx, 1, 3, 14, 10, '#e11d48');
-    px(ctx, 4, 4, 8, 8, '#fb7185');
-    px(ctx, 6, 6, 4, 4, '#fef08a');
+  makeScaledTexture(scene, 'coin_queen', 16, 16, (ctx) => {
+    ellipse(ctx, 8, 8, 7, 7, '#e11d48', '#881337', 0.8);
+    ellipse(ctx, 8, 8, 4.8, 4.8, '#fb7185', '#be123c', 0.6);
+    ellipse(ctx, 8, 8, 2.2, 2.2, '#fef08a');
   });
 
-  makeCanvasTexture(scene, 'beer_mug', 22, 24, (ctx) => {
-    px(ctx, 4, 6, 12, 16, '#fbbf24');
-    px(ctx, 16, 9, 4, 9, '#e5e7eb');
-    px(ctx, 3, 3, 14, 5, '#ffffff');
-    px(ctx, 6, 8, 3, 11, '#fde68a');
+  makeScaledTexture(scene, 'beer_mug', 22, 24, (ctx) => {
+    roundRect(ctx, 14, 9, 6, 9.5, 2.5, undefined, '#e5e7eb', 2.2);
+    roundRect(
+      ctx,
+      4,
+      6,
+      12,
+      16,
+      2.5,
+      linearGrad(ctx, 0, 6, 0, 22, [
+        [0, '#fcd34d'],
+        [1, '#d97706']
+      ]),
+      '#92400e',
+      0.7
+    );
+    ellipse(ctx, 10, 5.5, 7, 3, '#ffffff');
+    ellipse(ctx, 6.5, 6.2, 3.2, 2.2, '#ffffff');
+    ellipse(ctx, 13.5, 6.2, 3.2, 2.2, '#ffffff');
+    roundRect(ctx, 6, 9, 2.2, 10, 1, 'rgba(255,255,255,0.45)');
   });
 
   // Chapter 3 Beach assets
-  makeCanvasTexture(scene, 'sand_spot', 18, 18, (ctx) => {
-    px(ctx, 4, 3, 10, 12, '#d97706');
-    px(ctx, 2, 6, 14, 7, '#b45309');
-    px(ctx, 6, 5, 5, 5, '#f59e0b');
+  makeScaledTexture(scene, 'sand_spot', 18, 18, (ctx) => {
+    ellipse(ctx, 9, 9.5, 7, 5, '#b45309');
+    ellipse(ctx, 9, 8.5, 5.5, 4, '#d97706');
+    ellipse(ctx, 8, 7.5, 2.8, 2.2, '#f59e0b');
   });
 
-  makeCanvasTexture(scene, 'palm_tree', 40, 52, (ctx) => {
-    px(ctx, 18, 18, 5, 32, '#78350f');
-    px(ctx, 16, 46, 9, 4, '#92400e');
-    px(ctx, 4, 10, 16, 6, '#15803d');
-    px(ctx, 20, 10, 16, 6, '#16a34a');
-    px(ctx, 8, 4, 12, 6, '#22c55e');
-    px(ctx, 20, 4, 12, 6, '#15803d');
-    px(ctx, 16, 14, 8, 5, '#854d0e');
+  makeScaledTexture(scene, 'palm_tree', 40, 52, (ctx) => {
+    // Curved trunk
+    ctx.strokeStyle = '#78350f';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(20, 49);
+    ctx.quadraticCurveTo(18, 34, 20.5, 17);
+    ctx.stroke();
+    ellipse(ctx, 20, 49, 6, 2, '#92400e');
+    // Fronds
+    ellipse(ctx, 11, 13, 9, 3.2, '#15803d');
+    ellipse(ctx, 29, 13, 9, 3.2, '#16a34a');
+    ellipse(ctx, 13, 7.5, 7.5, 3, '#22c55e');
+    ellipse(ctx, 27, 7.5, 7.5, 3, '#15803d');
+    ellipse(ctx, 18, 16, 2.6, 2.4, '#854d0e');
+    ellipse(ctx, 22, 16.5, 2.4, 2.2, '#713f12');
   });
 
   // Chapter 4 Boss
-  makeCanvasTexture(scene, 'brain_boss', 72, 64, (ctx) => {
-    // Anxious dark cloud
-    px(ctx, 12, 16, 48, 32, '#6d28d9');
-    px(ctx, 6, 22, 60, 22, '#7c3aed');
-    px(ctx, 18, 8, 36, 14, '#8b5cf6');
-    // Brain squiggles
-    px(ctx, 20, 16, 12, 10, '#f472b6');
-    px(ctx, 36, 16, 14, 10, '#f472b6');
-    px(ctx, 24, 24, 22, 12, '#ec4899');
+  makeScaledTexture(scene, 'brain_boss', 72, 64, (ctx) => {
+    ellipse(ctx, 36, 30, 30, 17, '#6d28d9');
+    ellipse(ctx, 24, 26, 16, 14, '#7c3aed');
+    ellipse(ctx, 48, 26, 16, 14, '#7c3aed');
+    ellipse(ctx, 36, 17, 18, 11, '#8b5cf6');
+    // Brain folds
+    ellipse(ctx, 26, 22, 8, 6, '#f472b6', '#be185d', 0.8);
+    ellipse(ctx, 45, 22, 8, 6, '#f472b6', '#be185d', 0.8);
+    ellipse(ctx, 36, 30, 12, 7, '#ec4899', '#be185d', 0.8);
     // Stressed eyes
-    px(ctx, 22, 26, 8, 8, '#ffffff');
-    px(ctx, 42, 26, 8, 8, '#ffffff');
-    px(ctx, 25, 29, 3, 3, '#111827');
-    px(ctx, 45, 29, 3, 3, '#111827');
+    ellipse(ctx, 26, 30, 4.2, 4.2, '#ffffff', '#111827', 0.8);
+    ellipse(ctx, 46, 30, 4.2, 4.2, '#ffffff', '#111827', 0.8);
+    ellipse(ctx, 26.5, 30.5, 1.8, 1.8, '#111827');
+    ellipse(ctx, 46.5, 30.5, 1.8, 1.8, '#111827');
     // Jagged worry mouth
-    px(ctx, 26, 40, 20, 3, '#111827');
+    ctx.strokeStyle = '#111827';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(26, 41);
+    ctx.lineTo(30, 39);
+    ctx.lineTo(34, 42);
+    ctx.lineTo(38, 39);
+    ctx.lineTo(42, 42);
+    ctx.lineTo(46, 40);
+    ctx.stroke();
     // Lightning bolts
-    px(ctx, 10, 46, 5, 10, '#facc15');
-    px(ctx, 56, 46, 5, 10, '#facc15');
+    roundRect(ctx, 10, 46, 5, 10, 1.5, '#facc15', '#a16207', 0.6);
+    roundRect(ctx, 57, 46, 5, 10, 1.5, '#facc15', '#a16207', 0.6);
   });
 
   // Chapter 5 Arcade assets
-  makeCanvasTexture(scene, 'arcade_monster', 32, 32, (ctx) => {
-    px(ctx, 6, 6, 20, 20, '#84cc16');
-    px(ctx, 4, 10, 24, 14, '#65a30d');
-    px(ctx, 8, 12, 5, 5, '#ffffff');
-    px(ctx, 19, 12, 5, 5, '#ffffff');
-    px(ctx, 10, 14, 2, 2, '#111827');
-    px(ctx, 21, 14, 2, 2, '#111827');
-    px(ctx, 10, 21, 12, 4, '#111827');
-    px(ctx, 12, 21, 2, 2, '#ffffff');
-    px(ctx, 18, 21, 2, 2, '#ffffff');
+  makeScaledTexture(scene, 'arcade_monster', 32, 32, (ctx) => {
+    roundRect(ctx, 4.5, 6.5, 23, 19.5, 8, '#84cc16', '#365314', 0.9);
+    ellipse(ctx, 16, 17, 11.5, 7, '#65a30d');
+    ellipse(ctx, 10.5, 14, 2.8, 2.8, '#ffffff');
+    ellipse(ctx, 21.5, 14, 2.8, 2.8, '#ffffff');
+    ellipse(ctx, 11, 14.5, 1.2, 1.2, '#111827');
+    ellipse(ctx, 22, 14.5, 1.2, 1.2, '#111827');
+    roundRect(ctx, 10, 20.5, 12, 4, 1.5, '#111827');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(12, 20.8, 2.2, 2);
+    ctx.fillRect(17.8, 20.8, 2.2, 2);
   });
 
-  makeCanvasTexture(scene, 'bowling_pin', 14, 24, (ctx) => {
-    px(ctx, 5, 2, 4, 5, '#f8fafc');
-    px(ctx, 4, 7, 6, 3, '#dc2626');
-    px(ctx, 3, 10, 8, 12, '#f8fafc');
+  makeScaledTexture(scene, 'bowling_pin', 14, 24, (ctx) => {
+    ellipse(ctx, 7, 16, 4.5, 6.5, '#f8fafc', '#94a3b8', 0.7);
+    ellipse(ctx, 7, 5, 2.6, 3.2, '#f8fafc', '#94a3b8', 0.7);
+    roundRect(ctx, 4.4, 7.2, 5.2, 2.8, 1, '#dc2626');
   });
 
-  makeCanvasTexture(scene, 'bowling_ball', 18, 18, (ctx) => {
-    px(ctx, 3, 1, 12, 16, '#1d4ed8');
-    px(ctx, 1, 3, 16, 12, '#1d4ed8');
-    px(ctx, 5, 5, 2, 2, '#93c5fd');
-    px(ctx, 8, 4, 2, 2, '#93c5fd');
-    px(ctx, 6, 8, 2, 2, '#93c5fd');
+  makeScaledTexture(scene, 'bowling_ball', 18, 18, (ctx) => {
+    ellipse(
+      ctx,
+      9,
+      9,
+      8,
+      8,
+      radialGrad(ctx, 6.5, 6, 1, 9, 9, 8, [
+        [0, '#60a5fa'],
+        [1, '#1e3a8a']
+      ]),
+      '#172554',
+      0.7
+    );
+    ellipse(ctx, 6, 6, 1.1, 1.1, '#93c5fd');
+    ellipse(ctx, 9, 5, 1.1, 1.1, '#93c5fd');
+    ellipse(ctx, 7, 8.8, 1.1, 1.1, '#93c5fd');
   });
 
-  makeCanvasTexture(scene, 'doll_target', 18, 22, (ctx) => {
-    px(ctx, 4, 2, 10, 9, '#f472b6');
-    px(ctx, 3, 11, 12, 10, '#ec4899');
-    px(ctx, 6, 5, 2, 2, '#111827');
-    px(ctx, 10, 5, 2, 2, '#111827');
-    px(ctx, 7, 9, 4, 1, '#7f1d1d');
+  makeScaledTexture(scene, 'doll_target', 18, 22, (ctx) => {
+    ellipse(ctx, 9, 6.5, 5, 4.5, '#f472b6', '#9d174d', 0.7);
+    roundRect(ctx, 3.5, 10.5, 11, 10, 3.5, '#ec4899', '#9d174d', 0.7);
+    ellipse(ctx, 7, 6, 1, 1, '#111827');
+    ellipse(ctx, 11, 6, 1, 1, '#111827');
+    roundRect(ctx, 7.2, 8.5, 3.6, 1, 0.5, '#7f1d1d');
   });
 
-  makeCanvasTexture(scene, 'nerf_dart', 14, 8, (ctx) => {
-    px(ctx, 0, 2, 10, 4, '#3b82f6');
-    px(ctx, 10, 1, 4, 6, '#f97316');
+  makeScaledTexture(scene, 'nerf_dart', 14, 8, (ctx) => {
+    roundRect(ctx, 0.5, 2, 10, 4, 1.5, '#3b82f6');
+    roundRect(ctx, 9.5, 1, 4, 6, 2, '#f97316');
   });
 
-  // Procedural fallback polaroid artwork (200x130) & menu thumbnails (96x64)
+  // High-resolution polaroid photos (1600x1040) & menu thumbnails (768x512)
   generateSouvenirArt(scene);
 }
 
 function generateSouvenirArt(scene: Phaser.Scene): void {
   // Ch1 photo: River rafting scene
-  makeCanvasTexture(scene, 'photo_ch1', 200, 130, (ctx) => {
-    px(ctx, 0, 0, 200, 130, '#0284c7');
-    px(ctx, 0, 0, 32, 130, '#15803d');
-    px(ctx, 168, 0, 32, 130, '#15803d');
-    px(ctx, 40, 20, 120, 12, '#38bdf8');
-    px(ctx, 50, 80, 90, 28, '#ffffff44');
+  makeScaledTexture(scene, 'photo_ch1', 200, 130, (ctx) => {
+    ctx.fillStyle = linearGrad(ctx, 0, 0, 0, 130, [
+      [0, '#0369a1'],
+      [0.5, '#0284c7'],
+      [1, '#0ea5e9']
+    ]);
+    ctx.fillRect(0, 0, 200, 130);
+    // Lush green riverbanks
+    ctx.fillStyle = linearGrad(ctx, 0, 0, 36, 0, [
+      [0, '#14532d'],
+      [1, '#16a34a']
+    ]);
+    ctx.fillRect(0, 0, 34, 130);
+    ctx.fillStyle = linearGrad(ctx, 166, 0, 200, 0, [
+      [0, '#16a34a'],
+      [1, '#14532d']
+    ]);
+    ctx.fillRect(166, 0, 34, 130);
+    // Water ripples & foam
+    roundRect(ctx, 42, 18, 116, 10, 5, 'rgba(186,230,253,0.4)');
+    ellipse(ctx, 100, 96, 48, 16, 'rgba(255,255,255,0.28)');
     // Raft & characters
-    px(ctx, 76, 48, 48, 52, '#f59e0b');
-    px(ctx, 84, 54, 32, 40, '#92400e');
-    px(ctx, 90, 54, 20, 14, '#e11d48');
-    px(ctx, 92, 46, 16, 10, '#f5cba7');
-    px(ctx, 90, 74, 20, 14, '#2563eb');
-    px(ctx, 92, 66, 16, 10, '#eab68b');
-    px(ctx, 64, 58, 12, 12, '#ffffffcc');
-    px(ctx, 124, 64, 12, 12, '#ffffffcc');
+    roundRect(ctx, 74, 46, 52, 56, 16, '#f59e0b', '#92400e', 2);
+    roundRect(ctx, 83, 53, 34, 42, 10, '#92400e');
+    roundRect(ctx, 90, 54, 20, 14, 4, '#e11d48');
+    ellipse(ctx, 100, 50, 8, 6, '#f5cba7');
+    roundRect(ctx, 90, 74, 20, 14, 4, '#2563eb');
+    ellipse(ctx, 100, 70, 8, 6, '#eab68b');
+    ellipse(ctx, 68, 64, 7, 7, 'rgba(255,255,255,0.85)');
+    ellipse(ctx, 132, 70, 7, 7, 'rgba(255,255,255,0.85)');
   });
 
   // Ch2 photo: Carrom board & beer
-  makeCanvasTexture(scene, 'photo_ch2', 200, 130, (ctx) => {
-    px(ctx, 0, 0, 200, 130, '#451a03');
-    px(ctx, 44, 10, 112, 110, '#78350f');
-    px(ctx, 54, 20, 92, 90, '#fde68a');
-    px(ctx, 56, 22, 8, 8, '#111827');
-    px(ctx, 136, 22, 8, 8, '#111827');
-    px(ctx, 56, 100, 8, 8, '#111827');
-    px(ctx, 136, 100, 8, 8, '#111827');
-    px(ctx, 95, 60, 10, 10, '#e11d48');
-    px(ctx, 82, 54, 8, 8, '#1e293b');
-    px(ctx, 108, 70, 8, 8, '#f8fafc');
+  makeScaledTexture(scene, 'photo_ch2', 200, 130, (ctx) => {
+    ctx.fillStyle = linearGrad(ctx, 0, 0, 0, 130, [
+      [0, '#3b1706'],
+      [1, '#5c240a']
+    ]);
+    ctx.fillRect(0, 0, 200, 130);
+    roundRect(ctx, 44, 10, 112, 110, 6, '#78350f', '#27150b', 2);
+    roundRect(ctx, 54, 20, 92, 90, 3, '#fde68a', '#92400e', 1.2);
+    for (const [px0, py0] of [
+      [60, 26],
+      [140, 26],
+      [60, 104],
+      [140, 104]
+    ]) {
+      ellipse(ctx, px0, py0, 4.5, 4.5, '#111827');
+    }
+    ellipse(ctx, 100, 65, 5.5, 5.5, '#e11d48', '#881337', 0.8);
+    ellipse(ctx, 86, 58, 4.5, 4.5, '#1e293b');
+    ellipse(ctx, 112, 74, 4.5, 4.5, '#f8fafc', '#94a3b8', 0.8);
     // Beer mug on side
-    px(ctx, 168, 76, 18, 24, '#fbbf24');
-    px(ctx, 166, 70, 22, 8, '#ffffff');
+    roundRect(ctx, 168, 76, 18, 25, 3, '#fbbf24', '#92400e', 1.2);
+    ellipse(ctx, 177, 75, 11, 5, '#ffffff');
   });
 
   // Ch3 photo: Beach sunset & blurry flex
-  makeCanvasTexture(scene, 'photo_ch3', 200, 130, (ctx) => {
-    px(ctx, 0, 0, 200, 52, '#fb923c');
-    px(ctx, 85, 16, 30, 30, '#fde047');
-    px(ctx, 0, 52, 200, 34, '#0284c7');
-    px(ctx, 0, 86, 200, 44, '#fcd34d');
-    // Couple silhouettes
-    px(ctx, 74, 58, 18, 42, '#eab68b');
-    px(ctx, 76, 82, 14, 16, '#1d4ed8');
-    px(ctx, 75, 64, 16, 4, '#111827');
-    px(ctx, 108, 62, 16, 38, '#e11d48');
-    px(ctx, 110, 52, 12, 12, '#f5cba7');
+  makeScaledTexture(scene, 'photo_ch3', 200, 130, (ctx) => {
+    ctx.fillStyle = linearGrad(ctx, 0, 0, 0, 56, [
+      [0, '#ea580c'],
+      [1, '#fb923c']
+    ]);
+    ctx.fillRect(0, 0, 200, 56);
+    ellipse(
+      ctx,
+      100,
+      31,
+      17,
+      17,
+      radialGrad(ctx, 100, 31, 2, 100, 31, 18, [
+        [0, '#fef08a'],
+        [1, '#facc15']
+      ])
+    );
+    ctx.fillStyle = linearGrad(ctx, 0, 54, 0, 88, [
+      [0, '#0284c7'],
+      [1, '#38bdf8']
+    ]);
+    ctx.fillRect(0, 54, 200, 34);
+    ctx.fillStyle = linearGrad(ctx, 0, 86, 0, 130, [
+      [0, '#fde047'],
+      [1, '#f59e0b']
+    ]);
+    ctx.fillRect(0, 86, 200, 44);
+    // Couple on shore
+    roundRect(ctx, 74, 58, 18, 42, 6, '#eab68b');
+    roundRect(ctx, 76, 82, 14, 17, 3, '#1d4ed8');
+    roundRect(ctx, 75, 64, 16, 4.5, 1.5, '#111827');
+    roundRect(ctx, 108, 62, 16, 38, 6, '#e11d48');
+    ellipse(ctx, 116, 57, 6.5, 6.5, '#f5cba7');
   });
 
   // Ch4 photo: Night bus at Marathahalli
-  makeCanvasTexture(scene, 'photo_ch4', 200, 130, (ctx) => {
-    px(ctx, 0, 0, 200, 130, '#0f172a');
-    // Stars & city lights
-    px(ctx, 20, 18, 4, 4, '#fde047');
-    px(ctx, 170, 24, 4, 4, '#fde047');
-    // Bus frame
-    px(ctx, 24, 24, 152, 84, '#312e81');
-    px(ctx, 36, 34, 128, 46, '#1e1b4b');
-    // Window glow + couple holding hands
-    px(ctx, 78, 52, 16, 24, '#2563eb');
-    px(ctx, 106, 54, 16, 22, '#e11d48');
-    px(ctx, 94, 40, 12, 10, '#fb7185');
-    px(ctx, 96, 38, 8, 4, '#fb7185');
-    px(ctx, 40, 88, 120, 12, '#f59e0b');
+  makeScaledTexture(scene, 'photo_ch4', 200, 130, (ctx) => {
+    ctx.fillStyle = linearGrad(ctx, 0, 0, 0, 130, [
+      [0, '#090d1a'],
+      [1, '#1e1b4b']
+    ]);
+    ctx.fillRect(0, 0, 200, 130);
+    ellipse(ctx, 22, 20, 2.2, 2.2, '#fde047');
+    ellipse(ctx, 172, 26, 2.2, 2.2, '#fde047');
+    roundRect(ctx, 24, 24, 152, 84, 10, '#312e81', '#6366f1', 1.5);
+    roundRect(ctx, 36, 34, 128, 46, 6, '#1e1b4b', '#818cf8', 1);
+    roundRect(ctx, 78, 52, 16, 24, 4, '#2563eb');
+    roundRect(ctx, 106, 54, 16, 22, 4, '#e11d48');
+    // Heart glow
+    ellipse(ctx, 97, 43, 4.5, 4.5, '#fb7185');
+    ellipse(ctx, 103, 43, 4.5, 4.5, '#fb7185');
+    ctx.beginPath();
+    ctx.moveTo(92.8, 44.5);
+    ctx.lineTo(100, 52);
+    ctx.lineTo(107.2, 44.5);
+    ctx.fillStyle = '#fb7185';
+    ctx.fill();
+    roundRect(ctx, 40, 88, 120, 12, 4, '#f59e0b');
   });
 
   // Ch5 photo: Arcade & Knockoff Nerf Gun
-  makeCanvasTexture(scene, 'photo_ch5', 200, 130, (ctx) => {
-    px(ctx, 0, 0, 200, 130, '#2e1065');
-    // Arcade cabinets
-    px(ctx, 18, 22, 42, 84, '#4c1d95');
-    px(ctx, 24, 30, 30, 26, '#38bdf8');
-    px(ctx, 140, 22, 42, 84, '#831843');
-    px(ctx, 146, 30, 30, 26, '#a3e635');
-    // Couple holding orange nerf gun
-    px(ctx, 74, 46, 20, 56, '#2563eb');
-    px(ctx, 106, 50, 20, 52, '#e11d48');
-    px(ctx, 76, 34, 16, 14, '#eab68b');
-    px(ctx, 108, 38, 16, 14, '#f5cba7');
-    px(ctx, 84, 62, 34, 10, '#f97316');
+  makeScaledTexture(scene, 'photo_ch5', 200, 130, (ctx) => {
+    ctx.fillStyle = linearGrad(ctx, 0, 0, 0, 130, [
+      [0, '#1e0845'],
+      [1, '#3b0764']
+    ]);
+    ctx.fillRect(0, 0, 200, 130);
+    roundRect(ctx, 18, 22, 42, 84, 5, '#4c1d95', '#a78bfa', 1.2);
+    roundRect(ctx, 24, 30, 30, 26, 3, '#38bdf8');
+    roundRect(ctx, 140, 22, 42, 84, 5, '#831843', '#f472b6', 1.2);
+    roundRect(ctx, 146, 30, 30, 26, 3, '#a3e635');
+    roundRect(ctx, 74, 46, 20, 56, 6, '#2563eb');
+    roundRect(ctx, 106, 50, 20, 52, 6, '#e11d48');
+    ellipse(ctx, 84, 40, 8, 7.5, '#eab68b');
+    ellipse(ctx, 116, 44, 8, 7.5, '#f5cba7');
+    roundRect(ctx, 84, 62, 34, 10, 3, '#f97316', '#9a3412', 1);
   });
 
-  // Menu thumbnails derived cleanly
+  // High-res menu thumbnails derived cleanly (768x512)
+  const thumbW = 96 * HD_TEX_SCALE;
+  const thumbH = 64 * HD_TEX_SCALE;
   for (let i = 1; i <= 5; i++) {
-    makeCanvasTexture(scene, `thumb_ch${i}`, 96, 64, (ctx) => {
+    makeCanvasTexture(scene, `thumb_ch${i}`, thumbW, thumbH, (ctx) => {
       const source = scene.textures.get(`photo_ch${i}`).getSourceImage() as HTMLImageElement | HTMLCanvasElement;
-      ctx.drawImage(source, 0, 0, 96, 64);
+      ctx.drawImage(source, 0, 0, thumbW, thumbH);
     });
   }
 }

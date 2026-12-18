@@ -313,7 +313,7 @@ export class Chapter3BeachScene extends Phaser.Scene {
       this.povHudLabel.setVisible(true);
       this.povFallbackOverlay.setAlpha(0.28);
       if (cam.postFX) {
-        this.povFxPixel = cam.postFX.addPixelate(10);
+        this.povFxPixel = cam.postFX.addPixelate(26);
         this.povFxBlur = cam.postFX.addBlur(0, 2, 2, 1.4);
       }
     } else {

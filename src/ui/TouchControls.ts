@@ -203,10 +203,19 @@ export class TouchControls {
     });
   }
 
+  private toHudCoords(pointer: Phaser.Input.Pointer): { x: number; y: number } {
+    const cam = this.scene.cameras.main;
+    return {
+      x: pointer.x / cam.zoomX,
+      y: pointer.y / cam.zoomY
+    };
+  }
+
   private onPointerDown(pointer: Phaser.Input.Pointer): void {
     if (!this.visible || !this.enabled) return;
+    const { x, y } = this.toHudCoords(pointer);
 
-    const distA = Phaser.Math.Distance.Between(pointer.x, pointer.y, this.btnACenter.x, this.btnACenter.y);
+    const distA = Phaser.Math.Distance.Between(x, y, this.btnACenter.x, this.btnACenter.y);
     if (distA <= this.buttonRadius + 10) {
       this.aPointerId = pointer.id;
       this.aTouchDown = true;
@@ -217,7 +226,7 @@ export class TouchControls {
     }
 
     if (this.btnBContainer.visible) {
-      const distB = Phaser.Math.Distance.Between(pointer.x, pointer.y, this.btnBCenter.x, this.btnBCenter.y);
+      const distB = Phaser.Math.Distance.Between(x, y, this.btnBCenter.x, this.btnBCenter.y);
       if (distB <= this.buttonRadius + 8) {
         this.bPointerId = pointer.id;
         this.bTouchDown = true;
@@ -228,7 +237,7 @@ export class TouchControls {
       }
     }
 
-    const distD = Phaser.Math.Distance.Between(pointer.x, pointer.y, this.dpadCenter.x, this.dpadCenter.y);
+    const distD = Phaser.Math.Distance.Between(x, y, this.dpadCenter.x, this.dpadCenter.y);
     if (distD <= this.dpadRadius + 22) {
       this.dpadPointerId = pointer.id;
       this.updateDpadFromPointer(pointer);
@@ -264,8 +273,9 @@ export class TouchControls {
   }
 
   private updateDpadFromPointer(pointer: Phaser.Input.Pointer): void {
-    const dx = pointer.x - this.dpadCenter.x;
-    const dy = pointer.y - this.dpadCenter.y;
+    const { x, y } = this.toHudCoords(pointer);
+    const dx = x - this.dpadCenter.x;
+    const dy = y - this.dpadCenter.y;
     const dist = Math.hypot(dx, dy);
 
     if (dist < 6) {

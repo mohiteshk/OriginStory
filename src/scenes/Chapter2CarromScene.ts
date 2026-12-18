@@ -69,7 +69,7 @@ export class Chapter2CarromScene extends Phaser.Scene {
       .image(this.bx, this.by + 74, 'carrom_striker')
       .setDisplaySize(22, 22)
       .setDepth(50);
-    this.striker.setCircle(11);
+    this.striker.setCircle(this.striker.width * 0.5);
     this.striker.setBounce(0.86);
     this.striker.setDamping(true);
     this.striker.setDrag(0.18);
@@ -265,7 +265,7 @@ export class Chapter2CarromScene extends Phaser.Scene {
         .image(this.bx + item.dx, this.by + item.dy, tex)
         .setDisplaySize(16, 16)
         .setDepth(48);
-      sprite.setCircle(8);
+      sprite.setCircle(sprite.width * 0.5);
       sprite.setBounce(0.85);
       sprite.setDamping(true);
       sprite.setDrag(0.2);
@@ -286,24 +286,29 @@ export class Chapter2CarromScene extends Phaser.Scene {
 
   private setupBoardPointerDrag(): void {
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-      if (this.phase !== 'player_aim' || this.controls.isPointOverControls(pointer.x, pointer.y)) return;
+      const cam = this.cameras.main;
+      const hudX = pointer.x / cam.zoomX;
+      const hudY = pointer.y / cam.zoomY;
+      if (this.phase !== 'player_aim' || this.controls.isPointOverControls(hudX, hudY)) return;
+      const wp = cam.getWorldPoint(pointer.x, pointer.y);
       if (
-        Math.abs(pointer.x - this.bx) <= this.halfBoard + 10 &&
-        Math.abs(pointer.y - this.by) <= this.halfBoard + 10
+        Math.abs(wp.x - this.bx) <= this.halfBoard + 10 &&
+        Math.abs(wp.y - this.by) <= this.halfBoard + 10
       ) {
         this.isDraggingAim = true;
-        this.dragStart = { x: pointer.x, y: pointer.y };
+        this.dragStart = { x: wp.x, y: wp.y };
         // If tapping near baseline, slide striker horizontally too
-        if (pointer.y > this.by + 45) {
-          this.striker.x = Phaser.Math.Clamp(pointer.x, this.bx - 70, this.bx + 70);
+        if (wp.y > this.by + 45) {
+          this.striker.x = Phaser.Math.Clamp(wp.x, this.bx - 70, this.bx + 70);
         }
       }
     });
 
     this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
       if (!this.isDraggingAim || !this.dragStart || this.phase !== 'player_aim') return;
-      const dx = this.striker.x - pointer.x;
-      const dy = this.striker.y - pointer.y;
+      const wp = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
+      const dx = this.striker.x - wp.x;
+      const dy = this.striker.y - wp.y;
       if (Math.hypot(dx, dy) > 8) {
         this.aimAngle = Math.atan2(dy, dx);
       }
@@ -314,7 +319,8 @@ export class Chapter2CarromScene extends Phaser.Scene {
         this.isDraggingAim = false;
         return;
       }
-      const dist = Phaser.Math.Distance.Between(this.striker.x, this.striker.y, pointer.x, pointer.y);
+      const wp = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
+      const dist = Phaser.Math.Distance.Between(this.striker.x, this.striker.y, wp.x, wp.y);
       this.isDraggingAim = false;
       if (dist > 16) {
         this.firePlayerStriker(Phaser.Math.Clamp(dist * 4.5, 220, 480));

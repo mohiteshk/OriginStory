@@ -12,22 +12,90 @@ import { Chapter3BeachScene } from './scenes/Chapter3BeachScene';
 import { Chapter4BusScene } from './scenes/Chapter4BusScene';
 import { Chapter5ArcadeScene } from './scenes/Chapter5ArcadeScene';
 
+export const WORLD_WIDTH = 640;
+export const WORLD_HEIGHT = 360;
+export const HD_SCALE = 3; // 1920x1080 (1080p)
+
 registerSW({ immediate: true });
 
 // Prevent accidental pinch-zoom / gesture bounce on mobile Safari & Android Chrome
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 
+// Ensure all Phaser Text objects rasterize at >= 1080p sharpness
+const TEXT_RESOLUTION = Math.max(HD_SCALE, Math.min(4, Math.ceil(window.devicePixelRatio || HD_SCALE)));
+const originalTextFactory = Phaser.GameObjects.GameObjectFactory.prototype.text;
+Phaser.GameObjects.GameObjectFactory.prototype.text = function (
+  this: Phaser.GameObjects.GameObjectFactory,
+  x: number,
+  y: number,
+  text: string | string[],
+  style?: Phaser.Types.GameObjects.Text.TextStyle
+): Phaser.GameObjects.Text {
+  return originalTextFactory.call(this, x, y, text, {
+    resolution: TEXT_RESOLUTION,
+    ...style
+  });
+};
+
+export function applyHdCamera(scene: Phaser.Scene): void {
+  const cam = scene.cameras?.main;
+  if (!cam) return;
+  cam.setOrigin(0, 0);
+  cam.setZoom(HD_SCALE);
+}
+
+export function isFullscreenActive(): boolean {
+  return Boolean(
+    document.fullscreenElement ||
+      (document as Document & { webkitFullscreenElement?: Element }).webkitFullscreenElement
+  );
+}
+
+export async function enterFullscreen(): Promise<void> {
+  if (isFullscreenActive()) return;
+  const el = document.documentElement as HTMLElement & {
+    webkitRequestFullscreen?: () => Promise<void>;
+  };
+  try {
+    if (el.requestFullscreen) {
+      await el.requestFullscreen({ navigationUI: 'hide' });
+    } else if (el.webkitRequestFullscreen) {
+      await el.webkitRequestFullscreen();
+    }
+  } catch {
+    // Browser blocked or unsupported (e.g., iOS Safari non-PWA tab)
+  }
+}
+
+export async function toggleFullscreen(): Promise<void> {
+  const doc = document as Document & { webkitExitFullscreen?: () => Promise<void> };
+  try {
+    if (isFullscreenActive()) {
+      if (doc.exitFullscreen) {
+        await doc.exitFullscreen();
+      } else if (doc.webkitExitFullscreen) {
+        await doc.webkitExitFullscreen();
+      }
+    } else {
+      await enterFullscreen();
+    }
+  } catch {
+    // Ignore unsupported fullscreen toggle errors
+  }
+}
+
 const config: Phaser.Types.Core.GameConfig = {
   type: Phaser.AUTO,
   parent: 'game-container',
-  width: 640,
-  height: 360,
+  width: WORLD_WIDTH * HD_SCALE,
+  height: WORLD_HEIGHT * HD_SCALE,
   backgroundColor: '#1a1a2e',
-  pixelArt: true,
-  roundPixels: true,
+  pixelArt: false,
+  antialias: true,
+  roundPixels: false,
   scale: {
-    mode: Phaser.Scale.FIT,
-    autoCenter: Phaser.Scale.CENTER_BOTH
+    mode: Phaser.Scale.NONE,
+    autoCenter: Phaser.Scale.NO_CENTER
   },
   physics: {
     default: 'arcade',
@@ -38,6 +106,16 @@ const config: Phaser.Types.Core.GameConfig = {
   },
   input: {
     activePointers: 4
+  },
+  callbacks: {
+    postBoot: (bootedGame) => {
+      for (const scene of bootedGame.scene.scenes) {
+        applyHdCamera(scene);
+        scene.sys.events.on(Phaser.Scenes.Events.START, () => applyHdCamera(scene));
+        scene.sys.events.on(Phaser.Scenes.Events.CREATE, () => applyHdCamera(scene));
+      }
+      bootedGame.scale.refresh();
+    }
   },
   scene: [
     BootScene,
@@ -52,4 +130,33 @@ const config: Phaser.Types.Core.GameConfig = {
   ]
 };
 
-new Phaser.Game(config);
+const game = new Phaser.Game(config);
+
+const syncScaleBounds = () => {
+  if (game.isBooted) {
+    game.scale.refresh();
+  }
+};
+
+window.addEventListener('resize', syncScaleBounds);
+window.addEventListener('orientationchange', syncScaleBounds);
+document.addEventListener('fullscreenchange', syncScaleBounds);
+
+const container = document.getElementById('game-container');
+if (container && typeof ResizeObserver !== 'undefined') {
+  new ResizeObserver(syncScaleBounds).observe(container);
+}
+
+// Browsers disallow requestFullscreen() without a user gesture; enter automatically on first tap/click
+const runningAsApp =
+  window.matchMedia('(display-mode: fullscreen)').matches ||
+  window.matchMedia('(display-mode: standalone)').matches;
+if (!runningAsApp) {
+  const onFirstGesture = () => {
+    void enterFullscreen();
+    window.removeEventListener('pointerup', onFirstGesture);
+    window.removeEventListener('keydown', onFirstGesture);
+  };
+  window.addEventListener('pointerup', onFirstGesture, { once: true });
+  window.addEventListener('keydown', onFirstGesture, { once: true });
+}

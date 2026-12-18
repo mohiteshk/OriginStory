@@ -20,18 +20,20 @@ body {
 }
 
 #game-container {
+  position: fixed;
+  inset: 0;
   width: 100%;
   height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  overflow: hidden;
   touch-action: none;
   overscroll-behavior: none;
 }
 
 #game-container canvas {
-  image-rendering: pixelated;
-  image-rendering: crisp-edges;
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: auto;
   touch-action: none;
 }
 

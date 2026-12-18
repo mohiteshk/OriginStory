@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { CHAPTERS, DLC_TEASER } from '../data/chapters';
 import { SaveManager } from '../state/SaveManager';
 import { SoundFX } from '../audio/SoundFX';
+import { isFullscreenActive, toggleFullscreen } from '../main';
 
 export class ScrapbookMenuScene extends Phaser.Scene {
   private modalContainer?: Phaser.GameObjects.Container;
@@ -56,6 +57,34 @@ export class ScrapbookMenuScene extends Phaser.Scene {
         strokeThickness: 3
       })
       .setOrigin(0, 0.5);
+
+    // Fullscreen toggle
+    const fullBtn = this.add
+      .text(476, 18, isFullscreenActive() ? '[EXIT FULL]' : '[FULLSCREEN]', {
+        fontFamily: 'Courier New, monospace',
+        fontSize: '10px',
+        fontStyle: 'bold',
+        color: '#93c5fd',
+        backgroundColor: '#1a1a2e',
+        padding: { x: 6, y: 4 }
+      })
+      .setOrigin(1, 0.5)
+      .setInteractive({ useHandCursor: true });
+
+    fullBtn.on('pointerdown', () => {
+      SoundFX.tap();
+      void toggleFullscreen();
+    });
+
+    const onFsChange = () => {
+      if (fullBtn.scene) {
+        fullBtn.setText(isFullscreenActive() ? '[EXIT FULL]' : '[FULLSCREEN]');
+      }
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+    });
 
     // Dev Unlock All subtle toggle
     const devOn = SaveManager.isDevUnlockAll();

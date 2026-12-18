@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import dropinAssets from 'virtual:dropin-assets';
 import { generateAllProceduralAssets } from '../textures/ProceduralAssets';
+import { applyHdCamera } from '../main';
 
 export class BootScene extends Phaser.Scene {
   constructor() {
@@ -8,6 +9,7 @@ export class BootScene extends Phaser.Scene {
   }
 
   public preload(): void {
+    applyHdCamera(this);
     // Loading bar in cozy dark scrapbook palette
     this.cameras.main.setBackgroundColor('#1a1a2e');
     this.add
