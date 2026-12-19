@@ -28,7 +28,14 @@ import {
   type PolyZone
 } from '../game/venueZones';
 
-type Beat = 'intro' | 'beach_trek' | 'beach_water' | 'shack_stories' | 'shower_game' | 'outro';
+type Beat =
+  | 'intro'
+  | 'vista_pause'
+  | 'beach_trek'
+  | 'beach_water'
+  | 'shack_stories'
+  | 'shower_game'
+  | 'outro';
 
 interface ShowerSpot {
   sprite: Phaser.GameObjects.Image;
@@ -141,6 +148,8 @@ export class Chapter3BeachScene extends Phaser.Scene {
   private trekStopIdx = 0;
   private trekMarker!: Phaser.GameObjects.Arc;
   private vistaContainer?: Phaser.GameObjects.Container;
+  private vistaContinueHint?: Phaser.GameObjects.Text;
+  private vistaInputArmAt = 0;
 
   // Zone 2: Shallow surf Flex (real me_flex anim + pump meter) & Her POV
   private beachMarker!: Phaser.GameObjects.Arc;
@@ -319,6 +328,28 @@ export class Chapter3BeachScene extends Phaser.Scene {
       SHORELINE_SURF_TRIGGER
     ]);
 
+    // Extra click/tap dismiss handler when lingering on the Cliff Bay Vista
+    this.input.on('pointerdown', () => {
+      if (this.beat === 'vista_pause' && this.time.now >= this.vistaInputArmAt) {
+        this.dismissVistaAndResumeTrek();
+      }
+    });
+    const kb = this.input.keyboard;
+    if (kb) {
+      const onVistaKey = (e: KeyboardEvent) => {
+        if (
+          this.beat === 'vista_pause' &&
+          this.time.now >= this.vistaInputArmAt &&
+          (e.code === 'Space' || e.code === 'Enter' || e.code === 'KeyZ')
+        ) {
+          e.preventDefault();
+          this.dismissVistaAndResumeTrek();
+        }
+      };
+      kb.on('keydown', onVistaKey);
+      this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => kb.off('keydown', onVistaKey));
+    }
+
     this.cameras.main.fadeIn(250, 26, 26, 46);
 
     this.dialogue.showSequence(CH3_BEACH_SETUP, () => {
@@ -348,7 +379,25 @@ export class Chapter3BeachScene extends Phaser.Scene {
         padding: { x: 10, y: 3 }
       })
       .setOrigin(0.5);
-    c.add([frame, vistaImg, border, tag]);
+    this.vistaContinueHint = this.add
+      .text(320, 304, 'TAP ANYWHERE OR PRESS [SPACE] TO CONTINUE ▼', {
+        fontFamily: 'Courier New, monospace',
+        fontSize: '10px',
+        fontStyle: 'bold',
+        color: '#fde047',
+        backgroundColor: '#1a1a2eee',
+        padding: { x: 10, y: 4 }
+      })
+      .setOrigin(0.5)
+      .setVisible(false);
+    this.tweens.add({
+      targets: this.vistaContinueHint,
+      alpha: 0.45,
+      duration: 500,
+      yoyo: true,
+      repeat: -1
+    });
+    c.add([frame, vistaImg, border, tag, this.vistaContinueHint]);
     this.vistaContainer = c;
 
     this.tweens.add({ targets: c, alpha: 1, duration: 300 });
@@ -386,26 +435,43 @@ export class Chapter3BeachScene extends Phaser.Scene {
     }
 
     this.dialogue.showSequence(lines, () => {
-      if (isVistaStop) this.hideCliffBayVista();
-      if (this.trekStopIdx < TREK_STOP_TRIGGERS.length) {
-        const nextTrig = TREK_STOP_TRIGGERS[this.trekStopIdx];
-        this.trekMarker.setPosition(nextTrig.x, nextTrig.y);
-        this.objectiveText.setText(`Walk down the trail to Scenic Stop ${this.trekStopIdx + 1}/3!`);
-        this.beat = 'beach_trek';
-        this.controls.show();
-      } else {
-        this.trekMarker.setVisible(false);
-        this.beachMarker.setVisible(true);
-        this.beat = 'beach_water';
-        this.setHeaderStatus('ZONE 2/3: SHALLOW SURF');
-        this.controls.setButtonLabels('FLEX', 'HER POV');
-        this.controls.setShowB(true);
-        this.controls.show();
-        this.flexMeterGroup.setVisible(true);
-        this.activityGuard.reset(this.time.now);
-        this.refreshBeachWaterObjective();
+      if (isVistaStop) {
+        this.beat = 'vista_pause';
+        this.vistaInputArmAt = this.time.now + 180;
+        this.vistaContinueHint?.setVisible(true);
+        this.objectiveText.setText('Admiring the Gokarna Cliff View... Tap to continue!');
+        return;
       }
+      this.advanceAfterTrekStop();
     });
+  }
+
+  private dismissVistaAndResumeTrek(): void {
+    if (this.beat !== 'vista_pause') return;
+    SoundFX.tap();
+    this.hideCliffBayVista();
+    this.advanceAfterTrekStop();
+  }
+
+  private advanceAfterTrekStop(): void {
+    if (this.trekStopIdx < TREK_STOP_TRIGGERS.length) {
+      const nextTrig = TREK_STOP_TRIGGERS[this.trekStopIdx];
+      this.trekMarker.setPosition(nextTrig.x, nextTrig.y);
+      this.objectiveText.setText(`Walk down the trail to Scenic Stop ${this.trekStopIdx + 1}/3!`);
+      this.beat = 'beach_trek';
+      this.controls.show();
+    } else {
+      this.trekMarker.setVisible(false);
+      this.beachMarker.setVisible(true);
+      this.beat = 'beach_water';
+      this.setHeaderStatus('ZONE 2/3: SHALLOW SURF');
+      this.controls.setButtonLabels('FLEX', 'HER POV');
+      this.controls.setShowB(true);
+      this.controls.show();
+      this.flexMeterGroup.setVisible(true);
+      this.activityGuard.reset(this.time.now);
+      this.refreshBeachWaterObjective();
+    }
   }
 
   private playBeachFlexEffect(chargeNorm: number): void {

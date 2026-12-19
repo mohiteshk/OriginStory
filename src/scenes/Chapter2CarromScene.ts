@@ -58,6 +58,12 @@ export class Chapter2CarromScene extends Phaser.Scene {
   private myScore = 0;
   private gfScore = 0;
   private queenBonusPending = false;
+  private queenOwner: ActivePlayer | null = null;
+  private queenCoverPending: {
+    owner: ActivePlayer;
+    justPocketedThisShot: boolean;
+    coveredThisShot: boolean;
+  } | null = null;
   private myDrunkLevel = 0;
   private herDrunkLevel = 0;
 
@@ -128,6 +134,8 @@ export class Chapter2CarromScene extends Phaser.Scene {
     this.myScore = 0;
     this.gfScore = 0;
     this.queenBonusPending = false;
+    this.queenOwner = null;
+    this.queenCoverPending = null;
     this.myDrunkLevel = 0;
     this.herDrunkLevel = 0;
     this.pocketedOwnThisShot = 0;
@@ -754,10 +762,12 @@ export class Chapter2CarromScene extends Phaser.Scene {
       } else {
         vis.sprite.clearTint();
         this.hintBanner.setText(
-          this.activePlayer === 'me'
-            ? 'YOUR TURN: Slide striker, aim, hold STRIKE!'
-            : 'HER TURN: Slide striker, aim, hold STRIKE!'
-        ).setColor('#fde047');
+          this.queenCoverPending?.owner === this.activePlayer
+            ? 'QUEEN PENDING! Sink your own coin on this shot to COVER it!'
+            : this.activePlayer === 'me'
+              ? 'YOUR TURN: Slide striker, aim, hold STRIKE!'
+              : 'HER TURN: Slide striker, aim, hold STRIKE!'
+        ).setColor(this.queenCoverPending?.owner === this.activePlayer ? '#fb7185' : '#fde047');
       }
     }
   }
@@ -766,6 +776,10 @@ export class Chapter2CarromScene extends Phaser.Scene {
     this.activePlayer = player;
     this.pocketedOwnThisShot = 0;
     this.scratchedThisShot = false;
+    if (this.queenCoverPending && this.queenCoverPending.owner === player) {
+      this.queenCoverPending.justPocketedThisShot = false;
+      this.queenCoverPending.coveredThisShot = false;
+    }
     this.isCharging = false;
     this.chargePhase = 0;
     this.chargeDir = 1;
@@ -825,7 +839,14 @@ export class Chapter2CarromScene extends Phaser.Scene {
 
     const blackCoins = this.bodies.filter((b) => b.kind === 'black' && !b.pocketed && !b.pocketing);
     const queen = this.bodies.find((b) => b.kind === 'queen' && !b.pocketed && !b.pocketing);
-    const targets = blackCoins.length > 0 ? blackCoins : queen ? [queen] : [];
+    const mustCoverQueen = this.queenCoverPending?.owner === 'gf';
+    const targets = mustCoverQueen
+      ? blackCoins
+      : blackCoins.length > 0
+        ? (queen ? [...blackCoins, queen] : blackCoins)
+        : queen
+          ? [queen]
+          : [];
 
     let bestAngle = Math.PI / 2;
     let bestNorm = 0;
@@ -996,8 +1017,15 @@ export class Chapter2CarromScene extends Phaser.Scene {
     );
     this.turnBanner.setBackgroundColor(this.activePlayer === 'me' ? '#93c5fd' : '#fda4af');
 
+    const queenStatus = this.queenCoverPending
+      ? `COVER (${this.queenCoverPending.owner === 'me' ? 'YOU' : 'HER'})`
+      : this.queenOwner
+        ? `CLAIMED (${this.queenOwner === 'me' ? 'YOU' : 'HER'})`
+        : queenLeft
+          ? 'ON BOARD'
+          : 'CLAIMED';
     this.scoreBoardText.setText(
-      `${SPEAKER_ME.toUpperCase()} ${this.myScore} - ${this.gfScore} ${SPEAKER_GF.toUpperCase()}\nROUND ${Math.min(this.round, MAX_ROUNDS)}/${MAX_ROUNDS}\nQUEEN: ${queenLeft ? 'ON BOARD' : 'CLAIMED'}`
+      `${SPEAKER_ME.toUpperCase()} ${this.myScore} - ${this.gfScore} ${SPEAKER_GF.toUpperCase()}\nROUND ${Math.min(this.round, MAX_ROUNDS)}/${MAX_ROUNDS}\nQUEEN: ${queenStatus}`
     );
     this.setHeaderStatus(
       `${SPEAKER_ME.toUpperCase()} ${this.myScore} - ${this.gfScore} ${SPEAKER_GF.toUpperCase()} | RND ${Math.min(this.round, MAX_ROUNDS)}/${MAX_ROUNDS}`
@@ -1018,23 +1046,30 @@ export class Chapter2CarromScene extends Phaser.Scene {
     const py = body.pocketY ?? this.by;
 
     if (body.kind === 'queen') {
-      const bonus = 2;
-      if (this.activePlayer === 'me') {
-        this.myScore += bonus;
-      } else {
-        this.gfScore += bonus;
-      }
-      this.queenBonusPending = true;
-      this.pocketedOwnThisShot++;
-      this.spawnPocketText(px, py, 'QUEEN +2!', '#fb7185');
+      this.queenCoverPending = {
+        owner: this.activePlayer,
+        justPocketedThisShot: true,
+        coveredThisShot: this.pocketedOwnThisShot > 0
+      };
+      this.spawnPocketText(px, py, 'QUEEN! COVER IT!', '#fb7185');
       this.dialogue.showBanter(CH2_BANTER.queenPocket, 2300);
     } else if (body.kind === 'white') {
       this.myScore += 1;
-      if (this.activePlayer === 'me') this.pocketedOwnThisShot++;
+      if (this.activePlayer === 'me') {
+        this.pocketedOwnThisShot++;
+        if (this.queenCoverPending?.owner === 'me') {
+          this.queenCoverPending.coveredThisShot = true;
+        }
+      }
       this.spawnPocketText(px, py, '+1 WHITE', '#fde047');
     } else if (body.kind === 'black') {
       this.gfScore += 1;
-      if (this.activePlayer === 'gf') this.pocketedOwnThisShot++;
+      if (this.activePlayer === 'gf') {
+        this.pocketedOwnThisShot++;
+        if (this.queenCoverPending?.owner === 'gf') {
+          this.queenCoverPending.coveredThisShot = true;
+        }
+      }
       this.spawnPocketText(px, py, '+1 BLACK', '#fda4af');
       if (this.activePlayer === 'gf') {
         this.dialogue.showBanter(
@@ -1383,21 +1418,110 @@ export class Chapter2CarromScene extends Phaser.Scene {
     }
   }
 
+  private respawnQueenToCenter(): void {
+    const queen = this.bodies.find((b) => b.kind === 'queen');
+    if (!queen) return;
+    const coins = this.bodies.filter((b) => b.kind !== 'striker' && b.id !== queen.id);
+
+    let qx = this.bx;
+    let qy = this.by;
+    if (isStrikerOverlappingCoin(qx, qy, queen.radius, coins)) {
+      let found = false;
+      for (let r = 8; r <= 48 && !found; r += 6) {
+        for (let a = 0; a < Math.PI * 2; a += Math.PI / 6) {
+          const tx = this.bx + Math.cos(a) * r;
+          const ty = this.by + Math.sin(a) * r;
+          if (!isStrikerOverlappingCoin(tx, ty, queen.radius, coins)) {
+            qx = tx;
+            qy = ty;
+            found = true;
+            break;
+          }
+        }
+      }
+    }
+
+    queen.pocketed = false;
+    queen.pocketing = false;
+    queen.pocketProgress = 0;
+    queen.vx = 0;
+    queen.vy = 0;
+    queen.x = qx;
+    queen.y = qy;
+
+    const vis = this.visuals.get(queen.id);
+    if (vis) {
+      vis.sprite
+        .setVisible(true)
+        .setAlpha(1)
+        .setRotation(0)
+        .setPosition(qx, qy)
+        .setDisplaySize(vis.baseDisplaySize, vis.baseDisplaySize);
+      vis.shadow.setVisible(true).setPosition(qx + 1.5, qy + 2);
+    }
+    this.refreshHud();
+  }
+
   private resolveShotEnd(): void {
-    const whiteLeft = this.bodies.filter((b) => b.kind === 'white' && !b.pocketed).length;
-    const blackLeft = this.bodies.filter((b) => b.kind === 'black' && !b.pocketed).length;
+    let whiteLeft = this.bodies.filter((b) => b.kind === 'white' && !b.pocketed).length;
+    let blackLeft = this.bodies.filter((b) => b.kind === 'black' && !b.pocketed).length;
+    let forceQueenCoverTurn = false;
+
+    if (this.queenCoverPending) {
+      const pending = this.queenCoverPending;
+      if (this.scratchedThisShot) {
+        this.queenCoverPending = null;
+        this.respawnQueenToCenter();
+        this.spawnPocketText(this.bx, this.by - 10, 'SCRATCH! QUEEN RETURNED!', '#fca5a5');
+        this.dialogue.showBanter(CH2_BANTER.queenReturned, 2200);
+      } else if (pending.coveredThisShot) {
+        this.queenCoverPending = null;
+        this.queenOwner = pending.owner;
+        this.queenBonusPending = true;
+        if (pending.owner === 'me') this.myScore += 2;
+        else this.gfScore += 2;
+        SoundFX.chime();
+        this.spawnPocketText(this.bx, this.by - 12, 'QUEEN COVERED! +2', '#fde047');
+        this.dialogue.showBanter(CH2_BANTER.queenCovered, 2300);
+        this.refreshHud();
+      } else if (!pending.justPocketedThisShot) {
+        // Cover shot failed -> return Queen to center!
+        this.queenCoverPending = null;
+        this.respawnQueenToCenter();
+        SoundFX.bump();
+        this.spawnPocketText(this.bx, this.by - 10, 'NO COVER! QUEEN BACK!', '#fca5a5');
+        this.dialogue.showBanter(CH2_BANTER.queenReturned, 2200);
+      } else {
+        // Queen pocketed alone on this shot -> grant 1 cover shot if owner has coins left
+        const ownerCoinsLeft = pending.owner === 'me' ? whiteLeft : blackLeft;
+        if (ownerCoinsLeft === 0) {
+          this.queenCoverPending = null;
+          this.respawnQueenToCenter();
+          this.spawnPocketText(this.bx, this.by - 10, 'NO COINS TO COVER!', '#fca5a5');
+        } else {
+          forceQueenCoverTurn = true;
+          this.spawnPocketText(this.bx, this.by - 10, 'COVER THE QUEEN NEXT!', '#fde047');
+        }
+      }
+    }
+
+    whiteLeft = this.bodies.filter((b) => b.kind === 'white' && !b.pocketed).length;
+    blackLeft = this.bodies.filter((b) => b.kind === 'black' && !b.pocketed).length;
 
     if (whiteLeft === 0 || blackLeft === 0) {
       this.endMatch();
       return;
     }
 
-    const earnedBonusTurn = this.pocketedOwnThisShot > 0 && !this.scratchedThisShot;
+    const earnedBonusTurn =
+      forceQueenCoverTurn || (this.pocketedOwnThisShot > 0 && !this.scratchedThisShot);
     if (earnedBonusTurn) {
-      if (this.activePlayer === 'me') {
-        this.dialogue.showBanter(CH2_BANTER.playerHitMe, 2000);
-      } else {
-        this.dialogue.showBanter(CH2_BANTER.playerHitGf, 2000);
+      if (!forceQueenCoverTurn) {
+        if (this.activePlayer === 'me') {
+          this.dialogue.showBanter(CH2_BANTER.playerHitMe, 2000);
+        } else {
+          this.dialogue.showBanter(CH2_BANTER.playerHitGf, 2000);
+        }
       }
       this.startTurn(this.activePlayer);
       return;

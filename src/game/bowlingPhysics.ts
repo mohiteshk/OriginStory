@@ -23,12 +23,14 @@ export interface BowlingPinState {
 }
 
 export interface BowlingLaneBounds {
-  laneLeft: number;
-  laneRight: number;
-  gutterLeft: number;
-  gutterRight: number;
+  centerX: number;
+  deckTopY: number;
   pitTopY: number;
   deckBottomY: number;
+}
+
+export function getLaneHalfWidthAtY(y: number): number {
+  return 28 + Math.max(0, y - 150) * 0.62;
 }
 
 export interface BowlingStepEvents {
@@ -61,21 +63,29 @@ export function stepBowlingPhysics(
       ball.x += ball.vx * dt;
       ball.y += ball.vy * dt;
 
-      // Gutter entry check before pin deck
-      if (!ball.inGutter && ball.y > bounds.pitTopY + 14) {
-        if (ball.x - ball.radius * 0.45 < bounds.laneLeft) {
+      // Perspective gutter check along the wooden lane trapezoid
+      const laneHalf = getLaneHalfWidthAtY(ball.y);
+      const laneLeft = bounds.centerX - laneHalf;
+      const laneRight = bounds.centerX + laneHalf;
+
+      if (!ball.inGutter && ball.y > bounds.pitTopY + 6) {
+        if (ball.x - ball.radius * 0.4 < laneLeft) {
           ball.inGutter = true;
-          ball.x = bounds.gutterLeft + 6;
+          ball.x = laneLeft - 6;
           ball.vx = 0;
           ball.spin = 0;
           enteredGutter = true;
-        } else if (ball.x + ball.radius * 0.45 > bounds.laneRight) {
+        } else if (ball.x + ball.radius * 0.4 > laneRight) {
           ball.inGutter = true;
-          ball.x = bounds.gutterRight - 6;
+          ball.x = laneRight + 6;
           ball.vx = 0;
           ball.spin = 0;
           enteredGutter = true;
         }
+      } else if (ball.inGutter) {
+        // Keep ball riding cleanly inside perspective gutter channel
+        const side = ball.x < bounds.centerX ? -1 : 1;
+        ball.x = bounds.centerX + side * (laneHalf + 6);
       }
 
       if (ball.y <= bounds.pitTopY) {
@@ -102,15 +112,18 @@ export function stepBowlingPhysics(
       }
 
       // Pin deck side bounce
-      if (p.x < bounds.gutterLeft + p.radius) {
-        p.x = bounds.gutterLeft + p.radius;
+      const pinDeckHalf = getLaneHalfWidthAtY(p.y) + 8;
+      const gLeft = bounds.centerX - pinDeckHalf;
+      const gRight = bounds.centerX + pinDeckHalf;
+      if (p.x < gLeft + p.radius) {
+        p.x = gLeft + p.radius;
         p.vx = Math.abs(p.vx) * 0.55;
-      } else if (p.x > bounds.gutterRight - p.radius) {
-        p.x = bounds.gutterRight - p.radius;
+      } else if (p.x > gRight - p.radius) {
+        p.x = gRight - p.radius;
         p.vx = -Math.abs(p.vx) * 0.55;
       }
-      if (p.y < bounds.pitTopY - 8) {
-        p.y = bounds.pitTopY - 8;
+      if (p.y < bounds.pitTopY - 4) {
+        p.y = bounds.pitTopY - 4;
         p.vy = Math.abs(p.vy) * 0.35;
       }
     }

@@ -88,17 +88,19 @@ export class Chapter5ArcadeScene extends Phaser.Scene {
 
   // Game 2: Mini Bowling (3 x 2-Ball Frames + Real 2D Physics + Gyro Nudge)
   private bowlingBounds: BowlingLaneBounds = {
-    laneLeft: 266,
-    laneRight: 374,
-    gutterLeft: 248,
-    gutterRight: 392,
-    pitTopY: 96,
+    centerX: 320,
+    deckTopY: 152,
+    pitTopY: 146,
     deckBottomY: 294
   };
   private bowlingBallSprite!: Phaser.GameObjects.Image;
   private bowlingArrow!: Phaser.GameObjects.Triangle;
   private bowlingState!: BowlingBallState;
-  private bowlingPins: Array<{ state: BowlingPinState; sprite: Phaser.GameObjects.Image }> = [];
+  private bowlingPins: Array<{
+    state: BowlingPinState;
+    sprite: Phaser.GameObjects.Image;
+    shadow: Phaser.GameObjects.Ellipse;
+  }> = [];
   private bowlingStartX = 320;
   private bowlingAngle = 0;
   private bowlingDir = 1;
@@ -538,20 +540,28 @@ export class Chapter5ArcadeScene extends Phaser.Scene {
   }
 
   private setupBowlingPins(): void {
-    this.bowlingPins.forEach((p) => p.sprite.destroy());
+    this.bowlingPins.forEach((p) => {
+      p.sprite.destroy();
+      p.shadow.destroy();
+    });
     this.bowlingPins = [];
 
+    // Grounded strictly on the wooden pin deck (y=154..184) of arcade_bowling_bg.png
     const positions = [
-      { x: 320, y: 146 },
-      { x: 307, y: 132 },
-      { x: 333, y: 132 },
-      { x: 294, y: 118 },
-      { x: 320, y: 118 },
-      { x: 346, y: 118 }
+      { x: 320, y: 182 },
+      { x: 309, y: 170 },
+      { x: 331, y: 170 },
+      { x: 298, y: 158 },
+      { x: 320, y: 158 },
+      { x: 342, y: 158 }
     ];
 
     positions.forEach((pos, id) => {
-      const sprite = this.add.image(pos.x, pos.y, 'bowling_pin').setDisplaySize(16, 26);
+      const shadow = this.add.ellipse(pos.x, pos.y + 1, 13, 5, 0x000000, 0.42);
+      const sprite = this.add
+        .image(pos.x, pos.y, 'bowling_pin')
+        .setOrigin(0.5, 0.92)
+        .setDisplaySize(14, 24);
       const state: BowlingPinState = {
         id,
         x: pos.x,
@@ -560,12 +570,12 @@ export class Chapter5ArcadeScene extends Phaser.Scene {
         vy: 0,
         angle: 0,
         angularVel: 0,
-        radius: 6.5,
+        radius: 6,
         knocked: false,
         standing: true
       };
-      this.bowlingPins.push({ state, sprite });
-      this.stageContainer.add(sprite);
+      this.bowlingPins.push({ state, sprite, shadow });
+      this.stageContainer.add([shadow, sprite]);
     });
   }
 
@@ -597,6 +607,7 @@ export class Chapter5ArcadeScene extends Phaser.Scene {
     for (const p of this.bowlingPins) {
       if (p.state.knocked) {
         p.sprite.setVisible(false);
+        p.shadow.setVisible(false);
       }
     }
 
@@ -1019,8 +1030,8 @@ export class Chapter5ArcadeScene extends Phaser.Scene {
 
         const depthScale = Phaser.Math.Linear(
           1.0,
-          0.68,
-          Phaser.Math.Clamp((294 - this.bowlingState.y) / 198, 0, 1)
+          0.64,
+          Phaser.Math.Clamp((294 - this.bowlingState.y) / 148, 0, 1)
         );
         this.bowlingBallSprite
           .setPosition(this.bowlingState.x, this.bowlingState.y)
@@ -1029,6 +1040,7 @@ export class Chapter5ArcadeScene extends Phaser.Scene {
 
         for (const p of this.bowlingPins) {
           p.sprite.setPosition(p.state.x, p.state.y).setRotation(p.state.angle);
+          p.shadow.setPosition(p.state.x, p.state.y + 1);
         }
 
         if (isBowlingSettled(this.bowlingState, this.bowlingPins.map((p) => p.state))) {

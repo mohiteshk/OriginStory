@@ -249,7 +249,17 @@ export const CH2_BANTER = {
   queenPocket: {
     speaker: 'gf',
     expr: 'carrom_focused',
-    text: 'RED QUEEN! Oh yeah, zero mercy on the board!'
+    text: 'RED QUEEN! Now sink a cover coin to lock those points in!'
+  } as DialogueLine,
+  queenCovered: {
+    speaker: 'gf',
+    expr: 'carrom_focused',
+    text: 'COVERED! Red Queen locked—zero mercy on the board!'
+  } as DialogueLine,
+  queenReturned: {
+    speaker: 'gf',
+    expr: 'smirk',
+    text: 'No cover! Queen goes right back to the center!'
   } as DialogueLine,
   scratch: {
     speaker: 'gf',
