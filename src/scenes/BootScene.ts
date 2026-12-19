@@ -2,9 +2,12 @@ import Phaser from 'phaser';
 import dropinAssets from 'virtual:dropin-assets';
 import { generateAllProceduralAssets } from '../textures/ProceduralAssets';
 import {
+  FLEX_FRAME_HEIGHT,
+  FLEX_FRAME_WIDTH,
   JUMP_FRAME_HEIGHT,
   JUMP_FRAME_WIDTH,
   registerCharacterWalkAnimations,
+  registerFlexAnimations,
   registerJumpAnimations,
   WALK_FRAME_HEIGHT,
   WALK_FRAME_WIDTH
@@ -74,6 +77,15 @@ export class BootScene extends Phaser.Scene {
         continue;
       }
 
+      const flexMatch = assetPath.match(/\/assets\/sprites\/(me_flex)\.(png|webp)$/i);
+      if (flexMatch) {
+        this.load.spritesheet(flexMatch[1], assetPath, {
+          frameWidth: FLEX_FRAME_WIDTH,
+          frameHeight: FLEX_FRAME_HEIGHT
+        });
+        continue;
+      }
+
       const propMatch = assetPath.match(/\/assets\/props\/([^/]+)\.(png|jpe?g|webp)$/i);
       if (propMatch) {
         this.load.image(propMatch[1], assetPath);
@@ -100,6 +112,7 @@ export class BootScene extends Phaser.Scene {
     registerCharacterWalkAnimations(this, 'me_walk_arcade', 'me_arcade');
     registerCharacterWalkAnimations(this, 'gf_walk_arcade', 'gf_arcade');
     registerJumpAnimations(this, 'me_jump');
+    registerFlexAnimations(this, 'me_flex');
 
     this.scene.start('ScrapbookMenuScene');
   }

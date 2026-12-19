@@ -21,7 +21,12 @@ export type PortraitExpr =
   | 'drunk_max'
   | 'carrom_focused'
   | 'beach_flex'
+  | 'beach_exertion'
   | 'waterfall_wet'
+  | 'shocked_happy'
+  | 'beaming'
+  | 'shy_surprised'
+  | 'laugh'
   | 'arcade_happy'
   | 'arcade_smirk'
   | 'arcade_nervous'
@@ -42,7 +47,10 @@ const ME_EXPR_FALLBACK: Record<string, string> = {
   drunk_mid: 'me_drunk_mid',
   drunk_max: 'me_drunk_max',
   beach_flex: 'me_beach_flex',
+  beach_exertion: 'me_beach_exertion',
   waterfall_wet: 'me_waterfall_wet',
+  shocked_happy: 'me_shocked_happy',
+  beaming: 'me_beaming',
   arcade_happy: 'me_arcade_happy',
   arcade_smirk: 'me_arcade_smirk',
   arcade_nervous: 'me_arcade_nervous',
@@ -64,6 +72,8 @@ const GF_EXPR_FALLBACK: Record<string, string> = {
   drunk_mid: 'gf_drunk_mid',
   drunk_max: 'gf_drunk_max',
   carrom_focused: 'gf_carrom_focused',
+  shy_surprised: 'gf_shy_surprised',
+  laugh: 'gf_laugh',
   arcade_happy: 'gf_arcade_happy',
   arcade_smirk: 'gf_arcade_smirk',
   arcade_excited: 'gf_arcade_excited',

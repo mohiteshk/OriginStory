@@ -146,6 +146,7 @@ export class ScrapbookMenuScene extends Phaser.Scene {
 
       const unlocked = SaveManager.isChapterUnlocked(ch.id);
       const completed = SaveManager.isChapterCompleted(ch.id);
+      const best = SaveManager.getChapterBest(ch.id);
 
       const card = this.add.container(x, y);
       card.setRotation(tilts[idx]);
@@ -180,13 +181,14 @@ export class ScrapbookMenuScene extends Phaser.Scene {
       card.add([shadow, paper, thumb, tape, title, sub]);
 
       if (completed) {
+        const starBadge = best ? '★'.repeat(best.stars) + '☆'.repeat(3 - best.stars) : 'DONE ★';
         const stamp = this.add
-          .text(56, -42, 'DONE ★', {
+          .text(52, -42, starBadge, {
             fontFamily: 'Courier New, monospace',
             fontSize: '9px',
             fontStyle: 'bold',
-            color: '#15803d',
-            backgroundColor: '#dcfce7',
+            color: best && best.stars === 3 ? '#b45309' : '#15803d',
+            backgroundColor: best && best.stars === 3 ? '#fef08a' : '#dcfce7',
             padding: { x: 4, y: 2 }
           })
           .setOrigin(0.5)

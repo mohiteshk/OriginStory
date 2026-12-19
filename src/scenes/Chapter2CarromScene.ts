@@ -11,6 +11,7 @@ import {
   type CarromBoardBounds,
   type CarromBody
 } from '../game/carromPhysics';
+import { ActivityGuard } from '../game/activityGuard';
 
 const COINS_PER_SIDE = 5;
 const MAX_ROUNDS = 8;
@@ -83,6 +84,7 @@ export class Chapter2CarromScene extends Phaser.Scene {
   private keyDDown = false;
   private spaceCharging = false;
   private lastClackAt = 0;
+  private activityGuard!: ActivityGuard;
 
   // UI elements
   private myPortrait!: Phaser.GameObjects.Image;
@@ -163,6 +165,14 @@ export class Chapter2CarromScene extends Phaser.Scene {
     this.setupBoardPointerDrag();
 
     this.dialogue = new DialogueSystem(this);
+    this.activityGuard = new ActivityGuard(
+      [
+        { speaker: 'gf', expr: 'smirk', text: 'Any day now, Carrom Grandmaster!' },
+        { speaker: 'gf', expr: 'tipsy', text: 'Did the beer freeze your aiming hand?' }
+      ],
+      6500,
+      7000
+    );
     this.refreshHud();
     this.cameras.main.fadeIn(250, 26, 26, 46);
 
@@ -794,6 +804,7 @@ export class Chapter2CarromScene extends Phaser.Scene {
     this.setStrikerPositionNorm(bestNorm);
 
     this.phase = 'aim';
+    this.activityGuard.reset(this.time.now);
     this.refreshHud();
 
     if (this.round >= 3 && !this.firedLateBanter) {
@@ -848,8 +859,10 @@ export class Chapter2CarromScene extends Phaser.Scene {
 
     this.setStrikerPositionNorm(bestNorm);
     this.aimAngle = bestAngle;
+    // Render her multi-body coin + pocket trajectory preview while she lines up!
+    this.drawAimTrajectory(this.time.now, true);
 
-    this.time.delayedCall(750, () => {
+    this.time.delayedCall(1100, () => {
       if (this.phase !== 'ai_thinking') return;
       this.fireActiveStriker(0.78);
     });
@@ -1083,22 +1096,67 @@ export class Chapter2CarromScene extends Phaser.Scene {
     }
   }
 
-  private drawAimTrajectory(timeMs: number): void {
+  private drawAimTrajectory(timeMs: number, forceHerPreview = false): void {
     this.aimGraphics.clear();
-    if (this.phase !== 'aim') return;
+    if (this.phase !== 'aim' && !(forceHerPreview && this.phase === 'ai_thinking')) return;
 
     const sway = this.getMySwayAngle(timeMs);
     const displayAngle = this.aimAngle + sway;
+    const dx = Math.cos(displayAngle);
+    const dy = Math.sin(displayAngle);
+
+    if (this.activePlayer === 'gf') {
+      // Her Turn ("Carrom Shark" skill showcase): show striker path -> ghost contact -> coin & pocket trajectory!
+      const preview = this.traceCarromImpact(this.strikerBody.x, this.strikerBody.y, dx, dy);
+      const lineCol = this.strikerOverlapBlocked ? 0xef4444 : 0xfb7185;
+
+      this.aimGraphics.lineStyle(1.8, lineCol, 0.85);
+      this.aimGraphics.beginPath();
+      this.aimGraphics.moveTo(this.strikerBody.x, this.strikerBody.y);
+      this.aimGraphics.lineTo(preview.hitX, preview.hitY);
+      this.aimGraphics.strokePath();
+
+      // Ghost striker ring at first contact
+      this.aimGraphics.lineStyle(1.4, 0xfde047, 0.8);
+      this.aimGraphics.strokeCircle(preview.hitX, preview.hitY, this.strikerRadius);
+
+      if (preview.hitCoin) {
+        const coin = preview.hitCoin;
+        const cnx = coin.x - preview.hitX;
+        const cny = coin.y - preview.hitY;
+        const cLen = Math.hypot(cnx, cny) || 1;
+        const cdx = cnx / cLen;
+        const cdy = cny / cLen;
+
+        // Trace impacted coin path (including 1 cushion bounce & pocket highlight)
+        const coinTrace = this.traceCoinPath(coin.x, coin.y, cdx, cdy, coin.radius);
+        const coinColor = coinTrace.pocketHit ? 0x22c55e : 0x38bdf8;
+
+        for (let i = 0; i < coinTrace.points.length - 1; i++) {
+          const p0 = coinTrace.points[i];
+          const p1 = coinTrace.points[i + 1];
+          this.aimGraphics.lineStyle(2.1, coinColor, i === 0 ? 0.92 : 0.65);
+          this.aimGraphics.beginPath();
+          this.aimGraphics.moveTo(p0.x, p0.y);
+          this.aimGraphics.lineTo(p1.x, p1.y);
+          this.aimGraphics.strokePath();
+        }
+
+        if (coinTrace.pocketHit) {
+          this.aimGraphics.lineStyle(2.5, 0x22c55e, 0.95);
+          this.aimGraphics.strokeCircle(coinTrace.pocketHit.x, coinTrace.pocketHit.y, this.boardBounds.pocketRadius + 3);
+        }
+      }
+      return;
+    }
+
+    // My Turn: basic striker-only dotted line (sways with beer count!)
     const len = 84 + (this.isCharging ? this.chargePhase * 60 : 28);
-    const col = this.strikerOverlapBlocked
-      ? 0xef4444
-      : this.activePlayer === 'me'
-        ? 0xfbbf24
-        : 0xfb7185;
+    const col = this.strikerOverlapBlocked ? 0xef4444 : 0xfbbf24;
 
     for (let d = 16; d <= len; d += 11) {
-      const px = this.strikerBody.x + Math.cos(displayAngle) * d;
-      const py = this.strikerBody.y + Math.sin(displayAngle) * d;
+      const px = this.strikerBody.x + dx * d;
+      const py = this.strikerBody.y + dy * d;
       if (
         Math.abs(px - this.bx) > this.boardBounds.innerHalf ||
         Math.abs(py - this.by) > this.boardBounds.innerHalf
@@ -1109,6 +1167,129 @@ export class Chapter2CarromScene extends Phaser.Scene {
       this.aimGraphics.fillStyle(col, alpha);
       this.aimGraphics.fillCircle(px, py, 2.3);
     }
+  }
+
+  private traceCarromImpact(
+    sx: number,
+    sy: number,
+    dx: number,
+    dy: number
+  ): { hitX: number; hitY: number; hitCoin?: CarromBody } {
+    const minX = this.bx - this.boardBounds.innerHalf + this.strikerRadius;
+    const maxX = this.bx + this.boardBounds.innerHalf - this.strikerRadius;
+    const minY = this.by - this.boardBounds.innerHalf + this.strikerRadius;
+    const maxY = this.by + this.boardBounds.innerHalf - this.strikerRadius;
+
+    let bestT = 280;
+    if (dx < -1e-5) bestT = Math.min(bestT, (minX - sx) / dx);
+    if (dx > 1e-5) bestT = Math.min(bestT, (maxX - sx) / dx);
+    if (dy < -1e-5) bestT = Math.min(bestT, (minY - sy) / dy);
+    if (dy > 1e-5) bestT = Math.min(bestT, (maxY - sy) / dy);
+
+    let hitCoin: CarromBody | undefined;
+    for (const c of this.bodies) {
+      if (c.kind === 'striker' || c.pocketed || c.pocketing) continue;
+      const rSum = this.strikerRadius + c.radius;
+      const ocx = sx - c.x;
+      const ocy = sy - c.y;
+      const b = ocx * dx + ocy * dy;
+      const cTerm = ocx * ocx + ocy * ocy - rSum * rSum;
+      const disc = b * b - cTerm;
+      if (disc >= 0) {
+        const t = -b - Math.sqrt(disc);
+        if (t > 0 && t < bestT) {
+          bestT = t;
+          hitCoin = c;
+        }
+      }
+    }
+
+    bestT = Math.max(0, bestT);
+    return {
+      hitX: sx + dx * bestT,
+      hitY: sy + dy * bestT,
+      hitCoin
+    };
+  }
+
+  private traceCoinPath(
+    cx: number,
+    cy: number,
+    dx: number,
+    dy: number,
+    radius: number
+  ): { points: Array<{ x: number; y: number }>; pocketHit?: { x: number; y: number } } {
+    const points: Array<{ x: number; y: number }> = [{ x: cx, y: cy }];
+    let px = cx;
+    let py = cy;
+    let vx = dx;
+    let vy = dy;
+    let remaining = 220;
+
+    for (let seg = 0; seg < 2 && remaining > 5; seg++) {
+      // Check pocket capture along segment
+      let pocketT = Infinity;
+      let pocketHit: { x: number; y: number } | undefined;
+      for (const p of this.boardBounds.pockets) {
+        const ocx = px - p.x;
+        const ocy = py - p.y;
+        const b = ocx * vx + ocy * vy;
+        const pr = this.boardBounds.pocketRadius + 1.5;
+        const disc = b * b - (ocx * ocx + ocy * ocy - pr * pr);
+        if (disc >= 0) {
+          const t = -b - Math.sqrt(disc);
+          if (t > 0 && t <= remaining && t < pocketT) {
+            pocketT = t;
+            pocketHit = p;
+          }
+        }
+      }
+
+      const minX = this.bx - this.boardBounds.innerHalf + radius;
+      const maxX = this.bx + this.boardBounds.innerHalf - radius;
+      const minY = this.by - this.boardBounds.innerHalf + radius;
+      const maxY = this.by + this.boardBounds.innerHalf - radius;
+
+      let wallT = remaining;
+      let bounceX = false;
+      let bounceY = false;
+      if (vx < -1e-5 && (minX - px) / vx < wallT) {
+        wallT = (minX - px) / vx;
+        bounceX = true;
+        bounceY = false;
+      }
+      if (vx > 1e-5 && (maxX - px) / vx < wallT) {
+        wallT = (maxX - px) / vx;
+        bounceX = true;
+        bounceY = false;
+      }
+      if (vy < -1e-5 && (minY - py) / vy < wallT) {
+        wallT = (minY - py) / vy;
+        bounceX = false;
+        bounceY = true;
+      }
+      if (vy > 1e-5 && (maxY - py) / vy < wallT) {
+        wallT = (maxY - py) / vy;
+        bounceX = false;
+        bounceY = true;
+      }
+
+      if (pocketHit && pocketT <= wallT) {
+        points.push({ x: pocketHit.x, y: pocketHit.y });
+        return { points, pocketHit };
+      }
+
+      const stepT = Math.max(0, wallT);
+      px += vx * stepT;
+      py += vy * stepT;
+      points.push({ x: px, y: py });
+      remaining -= stepT;
+      if (bounceX) vx = -vx;
+      if (bounceY) vy = -vy;
+      if (!bounceX && !bounceY) break;
+    }
+
+    return { points };
   }
 
   public update(time: number, deltaMs: number): void {
@@ -1139,6 +1320,7 @@ export class Chapter2CarromScene extends Phaser.Scene {
       if (this.keyADown) slide -= 1;
       if (this.keyDDown) slide += 1;
       if (slide !== 0) {
+        this.activityGuard.markAction(time, 1);
         this.setStrikerPositionNorm(this.strikerSliderNorm + Phaser.Math.Clamp(slide, -1, 1) * 1.35 * dt);
       }
 
@@ -1147,7 +1329,15 @@ export class Chapter2CarromScene extends Phaser.Scene {
       if (this.keyLeftDown) rot -= 1;
       if (this.keyRightDown) rot += 1;
       if (rot !== 0) {
+        this.activityGuard.markAction(time, 1);
         this.aimAngle = this.clampAimForActivePlayer(this.aimAngle + Phaser.Math.Clamp(rot, -1, 1) * 1.75 * dt);
+      }
+
+      if (this.isCharging || this.isBoardDragging) {
+        this.activityGuard.markAction(time, 1);
+      } else if (this.activePlayer === 'me') {
+        const quip = this.activityGuard.pollIdleQuip(time);
+        if (quip) this.dialogue.showBanter(quip, 2200);
       }
 
       // Oscillating Power Meter when holding STRIKE
@@ -1239,10 +1429,20 @@ export class Chapter2CarromScene extends Phaser.Scene {
 
     const playerWon = this.myScore > this.gfScore;
     void this.queenBonusPending;
+    const score = this.myScore * 50 + (playerWon ? 100 : 25);
+    const stars: 1 | 2 | 3 = playerWon ? 3 : this.myScore >= 3 ? 2 : 1;
+    const rankLabel = playerWon
+      ? 'Carrom Giant Killer'
+      : this.myScore >= 3
+        ? 'Wobbly Contender'
+        : 'Humbled by the Shark';
     this.dialogue.showSequence(CH2_DEBRIEF, () => {
       this.scene.start('PhotoRevealScene', {
         chapterId: 'ch2',
         usedAltEnding: playerWon,
+        score,
+        stars,
+        rankLabel,
         summaryStat: `Carrom Final: ${SPEAKER_ME} ${this.myScore} - ${this.gfScore} ${SPEAKER_GF} (Beers: ${this.myDrunkLevel}/3)`
       });
     });

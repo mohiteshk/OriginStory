@@ -182,8 +182,11 @@ Transform `Chapter4BusScene.ts` into a **Jackbox-meets-RPG Social Battle** acros
 | `arcade_floor_bg` | Background (`bg/arcade_floor_bg.png`) | Neon Bangalore arcade floor & prize counter backdrop (Ch.5 Hub) |
 | `arcade_bowling_bg` | Background (`bg/arcade_bowling_bg.png`) | Retro mini-bowling alley & wooden lane backdrop (Ch.5 Bowling) |
 | `arcade_balltoss_bg` | Background (`bg/arcade_balltoss_bg.png`) | Carnival plushie shelf booth backdrop (Ch.5 Ball Toss) |
-| `arcade_monster_red` | Prop (`props/arcade_monster_red.png`) | Red spiky penalty monster (`-15 TIX`) for Shooter (Ch.5 Shooter) |
+| `arcade_monster_red`, `arcade_monster_gold`, `arcade_crosshair` | Props (`props/*.png`) | Red penalty monster (`-15 TIX`), Golden bonus monster (`+30 TIX`), and neon crosshair for Ch.5 Shooter |
 | `arcade_baseball`, upgraded `bowling_pin`, `bowling_ball`, `doll_target`, `brain_boss` | Props (`props/*.png`) | Crisp shaded sprites for Ch.4 Boss & Ch.5 Booths |
+| `photo_ch1`, `photo_ch4`, `photo_ch5` | Photos (`photos/ch1.png`, `ch4.png`, `ch5.png`) | Real-memory 16-bit pixel-art Polaroids generated from actual trip & first-date photos |
+
+> **Asset Verification Notes:** All assets above have been generated, chroma-keyed, and installed into `public/assets/`. In `Chapter5ArcadeScene.ts`, align the 3 booth trigger rings along the upper cabinet row of `arcade_floor_bg.png` and the Prize Counter trigger directly onto the center-bottom counter showcase. `me_flex.png` uses `64x64` frames (`256x64` 1x4 strip) to match `me_walk_shirtless` scale without clipping flexed elbows.
 
 ---
 

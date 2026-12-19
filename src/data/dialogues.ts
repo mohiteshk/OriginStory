@@ -447,17 +447,17 @@ export const CH3_BEACH_TREK_STOPS: DialogueLine[][] = [
 export const CH3_BEACH_BANTER = {
   flex: {
     speaker: 'me',
-    expr: 'beach_flex',
-    text: 'Casual stretch. Definitely not flexing.'
+    expr: 'beach_exertion',
+    text: 'Casual stretch... HNNNGH—definitely not flexing!'
   } as DialogueLine,
   flex2: {
     speaker: 'me',
-    expr: 'beach_flex',
-    text: 'Sun hit the shoulders just right! Flex #2!'
+    expr: 'beach_exertion',
+    text: 'Sun hit the shoulders just right! PEAK PUMP #2!'
   } as DialogueLine,
   flex3: {
     speaker: 'me',
-    expr: 'beach_flex',
+    expr: 'beach_exertion',
     text: '3-flex charm streak! Surely she is totally mesmerized right now!'
   } as DialogueLine,
   pov: {
@@ -568,30 +568,40 @@ export const CH3_BEACH_AFTER: DialogueLine[] = [
 export const CH3_SHOWER_SETUP: DialogueLine[] = [
   {
     speaker: 'narrator',
-    text: 'After sunset, beers, and actually opening up at the beach shack, came the real Gokarna survival test.'
-  },
-  {
-    speaker: 'gf',
-    expr: 'happy',
-    text: 'Okay, shower time! Wait... why did they hand us TWO water bottles?'
+    text: 'After sunset, we were completely sticky and salty from bathing in the water—and the overnight bus ride back was already intimidating.'
   },
   {
     speaker: 'me',
     expr: 'nervous',
-    text: 'This is new territory for all of us. Scrub fast, conserve every drop!'
+    text: 'We badly need a proper bath before boarding that bus... wait, why is the beachside bathroom tap dry?!'
+  },
+  {
+    speaker: 'gf',
+    expr: 'uneasy',
+    text: 'Bathroom water is completely out! So we bought TWO Bisleri bottles. Emergency bottle shower time!'
+  },
+  {
+    speaker: 'me',
+    expr: 'smirk',
+    text: 'Pour carefully on sticky salt patches, scrub fast, and save every drop!'
   }
 ];
 
 export const CH3_SHOWER_BANTER = {
+  bottleTwo: {
+    speaker: 'gf',
+    expr: 'uneasy',
+    text: 'Bottle #1 empty! Cracking open the last Bisleri bottle—make it count!'
+  } as DialogueLine,
   halfWater: {
     speaker: 'gf',
     expr: 'terrified',
-    text: 'Save some for my feet! Sand is literally everywhere!'
+    text: 'Save some for my feet! Salt and sand are literally everywhere!'
   } as DialogueLine,
   lowWater: {
     speaker: 'me',
     expr: 'nervous',
-    text: 'Droplets remaining! Ration mode!'
+    text: 'Final droplets remaining! Ration mode!'
   } as DialogueLine
 };
 
@@ -624,70 +634,81 @@ export const CH3_DEBRIEF: DialogueLine[] = [
 export const CH4_SETUP: DialogueLine[] = [
   {
     speaker: 'narrator',
-    text: "The overnight bus back to Bangalore. Trip's ending. Clock's ticking. One massive internal crisis incoming."
+    text: "Overnight sleeper bus back to Bangalore. Everyone else in the dark cabin starts swapping horror stories..."
+  },
+  {
+    speaker: 'narrator',
+    text: 'Chudail sightings on lonely highways. Then a creepy story about a guy who committed suicide in a hostel over JEE pressure.'
   },
   {
     speaker: 'me',
     expr: 'nervous',
-    text: 'Okay, brain. Should I just ask her out right now on the bus?'
+    text: "(Great. I HATE horror stories. And she doesn't even know that about me yet...)"
   },
   {
     speaker: 'gf',
     expr: 'happy',
-    text: 'That sunset photo turned out so nice! Thanks again for steering us alive.'
+    text: "You're super quiet over there. Everything good?"
   },
   {
     speaker: 'me',
     expr: 'nervous',
-    text: "DON'T DO IT! If she says no, the entire ride back to Bangalore gets painfully awkward and ruins her trip."
-  },
-  {
-    speaker: 'narrator',
-    text: 'Dinner stop came and went. Still debating. Still sweating. Welcome to the boss fight.'
+    text: "(Plus I want to ask her out before Bangalore morning arrives. Welcome to the double boss fight.)"
   }
 ];
 
 export const CH4_ENEMY_THOUGHTS = [
-  '"What if she says no and the next 6 hours are dead silence?"',
-  '"Wait until the dinner stop! ...Oh wait, you already skipped dinner."',
-  '"Maybe just text her next week? No, that feels cowardly."'
+  '"What if she says no and the next 4 hours are awkward silence?"',
+  '"That chudail story was WAY too detailed... don\'t look out the window!"',
+  '"JEE hostel ghost + asking someone out = 180 BPM heart rate!"',
+  '"Maybe wait for morning? Wait—morning is almost here!"'
 ];
 
 export const CH4_MARATHAHALLI_CALLOUT: DialogueLine = {
   speaker: 'narrator',
-  text: "Conductor shouts: 'Next stop — MARATHAHALLI!' That's one stop BEFORE my actual drop!"
+  text: "Morning light hits the windows! Conductor shouts: 'Next stop — MARATHAHALLI!' (One stop BEFORE my actual drop!)"
 };
 
 export const CH4_GET_OFF_LINE: DialogueLine = {
   speaker: 'me',
   expr: 'nervous',
-  text: "Wait... I'm actually getting off at Marathahalli. Here goes nothing."
+  text: "Morning already... I'm getting down right here at Marathahalli. Here goes nothing!"
 };
 
 export const CH4_DEBRIEF: DialogueLine[] = [
   {
     speaker: 'me',
     expr: 'nervous',
-    text: 'Hey—before I get down... do you want to go out sometime? Like, just the two of us?'
+    text: 'Hey—before I get down... do you want to go out sometime?'
   },
   {
     speaker: 'gf',
-    expr: 'happy',
-    text: "Yeah! I'd love that. Wait—isn't your stop further ahead?"
+    expr: 'shy_surprised',
+    text: 'Sure.'
   },
   {
     speaker: 'me',
-    expr: 'happy',
-    text: 'Worth every extra kilometer.'
+    expr: 'shocked_happy',
+    text: 'Really?!'
+  },
+  {
+    speaker: 'gf',
+    expr: 'laugh',
+    text: 'Yes, sure.'
   },
   {
     speaker: 'me',
-    expr: 'dizzy',
-    text: 'She said yes. She actually said YES. I am grinning like an idiot on the side of the road.'
+    expr: 'beaming',
+    text: 'Then I will call you.'
   },
   {
     speaker: 'narrator',
-    text: 'Best early bus exit in Bangalore history.'
+    text: 'She waved goodbye from the bus, assuming I lived right at Marathahalli. As the bus pulled away in morning traffic, I quietly checked for an auto—because my actual stop was still way ahead.'
+  },
+  {
+    speaker: 'me',
+    expr: 'beaming',
+    text: 'Worth every extra kilometer.'
   }
 ];
 
@@ -697,22 +718,27 @@ export const CH4_DEBRIEF: DialogueLine[] = [
 export const CH5_SETUP: DialogueLine[] = [
   {
     speaker: 'narrator',
-    text: 'First official date. No rivers. No 2-bottle showers. Just pure flashing lights and arcade chaos.'
-  },
-  {
-    speaker: 'me',
-    expr: 'arcade_happy',
-    text: 'So! What are we conquering first?'
+    text: 'First official date! Bangalore mall arcade. Flashing neon lights, basketball hoops, and zero 2-bottle showers.'
   },
   {
     speaker: 'gf',
     expr: 'arcade_smirk',
-    text: 'Everything with a high score. Hope you brought your carrom energy—wait, never mind.'
+    text: 'Wait—before we play anything. Why WERE you still standing at the Marathahalli bus stop waiting for an auto after my bus left?!'
   },
   {
     speaker: 'me',
     expr: 'arcade_nervous',
-    text: 'Ouch. Right out the gate.'
+    text: 'Okay, busted! My actual stop was further ahead. I just panicked and got off early so I could ask you out!'
+  },
+  {
+    speaker: 'gf',
+    expr: 'arcade_amused',
+    text: "Haha, okay, that's actually sweet. Now let's see if you're better at arcade games than bus geography!"
+  },
+  {
+    speaker: 'me',
+    expr: 'arcade_happy',
+    text: 'Oh, it is ON. Pick a booth!'
   }
 ];
 
@@ -761,10 +787,20 @@ export const CH5_BANTER = {
     expr: 'arcade_excited',
     text: 'STRIKE!! Ticket jackpot incoming!'
   } as DialogueLine,
+  spare: {
+    speaker: 'gf',
+    expr: 'arcade_happy',
+    text: 'CLEAN SPARE! Okay, maybe you actually practiced!'
+  } as DialogueLine,
   gutter: {
     speaker: 'gf',
     expr: 'arcade_amused',
     text: 'Bold strategy aiming for the gutter, Water-Type.'
+  } as DialogueLine,
+  redMonster: {
+    speaker: 'gf',
+    expr: 'arcade_amused',
+    text: 'Wrong color, sharpshooter! Stop zapping the red bombs!'
   } as DialogueLine,
   crash: {
     speaker: 'me',

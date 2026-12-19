@@ -6,6 +6,8 @@ export const WALK_FRAME_WIDTH = 48;
 export const WALK_FRAME_HEIGHT = 64;
 export const JUMP_FRAME_WIDTH = 64;
 export const JUMP_FRAME_HEIGHT = 64;
+export const FLEX_FRAME_WIDTH = 64;
+export const FLEX_FRAME_HEIGHT = 64;
 
 const DIR_ROW: Record<WalkDir, number> = {
   down: 0,
@@ -107,6 +109,45 @@ export function registerJumpAnimations(scene: Phaser.Scene, sheetKey = 'me_jump'
       ],
       frameRate: 8,
       repeat: 0
+    });
+  }
+}
+
+export function registerFlexAnimations(scene: Phaser.Scene, sheetKey = 'me_flex'): void {
+  if (!scene.textures.exists(sheetKey)) return;
+  const tex = scene.textures.get(sheetKey);
+  const frameTotal = tex.frameTotal;
+  const hasMultiFrame = frameTotal >= 5; // __BASE + 4 frames
+
+  if (!scene.anims.exists('me_flex_pump')) {
+    scene.anims.create({
+      key: 'me_flex_pump',
+      frames: hasMultiFrame
+        ? [
+            { key: sheetKey, frame: 0 },
+            { key: sheetKey, frame: 1 },
+            { key: sheetKey, frame: 2 },
+            { key: sheetKey, frame: 3 },
+            { key: sheetKey, frame: 2 },
+            { key: sheetKey, frame: 3 }
+          ]
+        : [{ key: sheetKey, frame: 0 }],
+      frameRate: 7,
+      repeat: 0
+    });
+  }
+
+  if (!scene.anims.exists('me_flex_hold')) {
+    scene.anims.create({
+      key: 'me_flex_hold',
+      frames: hasMultiFrame
+        ? [
+            { key: sheetKey, frame: 2 },
+            { key: sheetKey, frame: 3 }
+          ]
+        : [{ key: sheetKey, frame: 0 }],
+      frameRate: 6,
+      repeat: -1
     });
   }
 }

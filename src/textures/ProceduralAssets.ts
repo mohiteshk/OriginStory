@@ -691,6 +691,54 @@ export function generateAllProceduralAssets(scene: Phaser.Scene): void {
     ctx.fillRect(17.8, 20.8, 2.2, 2);
   });
 
+  makeScaledTexture(scene, 'arcade_monster_red', 32, 32, (ctx) => {
+    roundRect(ctx, 4.5, 6.5, 23, 19.5, 8, '#ef4444', '#7f1d1d', 1.1);
+    ellipse(ctx, 11, 14, 3, 2.5, '#fef08a');
+    ellipse(ctx, 21, 14, 3, 2.5, '#fef08a');
+    roundRect(ctx, 10, 21, 12, 3, 1, '#450a0a');
+  });
+
+  makeScaledTexture(scene, 'arcade_monster_gold', 32, 32, (ctx) => {
+    roundRect(ctx, 5, 8, 22, 18, 8, '#fbbf24', '#92400e', 1);
+    roundRect(ctx, 10, 3, 12, 5, 1, '#fde047', '#92400e', 0.7);
+    ellipse(ctx, 12, 15, 2, 2.4, '#1f2937');
+    ellipse(ctx, 20, 15, 2, 2.4, '#1f2937');
+  });
+
+  makeScaledTexture(scene, 'arcade_crosshair', 32, 32, (ctx) => {
+    ellipse(ctx, 16, 16, 12, 12, undefined, '#38bdf8', 2);
+    ellipse(ctx, 16, 16, 3, 3, '#fde047');
+  });
+
+  makeScaledTexture(scene, 'arcade_baseball', 24, 24, (ctx) => {
+    ellipse(ctx, 12, 12, 10, 10, '#f8fafc', '#475569', 1);
+    ctx.strokeStyle = '#dc2626';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(6, 12, 6, -0.7, 0.7);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(18, 12, 6, Math.PI - 0.7, Math.PI + 0.7);
+    ctx.stroke();
+  });
+
+  // Fallback portrait aliases for newly added expressions
+  const extraMePortraits: Array<[string, Expression]> = [
+    ['me_beach_exertion', 'cool'],
+    ['me_shocked_happy', 'happy'],
+    ['me_beaming', 'happy']
+  ];
+  for (const [k, fallback] of extraMePortraits) {
+    makeScaledTexture(scene, k, 48, 48, (ctx) => drawPortrait(ctx, 'me', fallback));
+  }
+  const extraGfPortraits: Array<[string, Expression]> = [
+    ['gf_shy_surprised', 'blush'],
+    ['gf_laugh', 'happy']
+  ];
+  for (const [k, fallback] of extraGfPortraits) {
+    makeScaledTexture(scene, k, 48, 48, (ctx) => drawPortrait(ctx, 'gf', fallback));
+  }
+
   makeScaledTexture(scene, 'bowling_pin', 14, 24, (ctx) => {
     ellipse(ctx, 7, 16, 4.5, 6.5, '#f8fafc', '#94a3b8', 0.7);
     ellipse(ctx, 7, 5, 2.6, 3.2, '#f8fafc', '#94a3b8', 0.7);

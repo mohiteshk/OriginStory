@@ -3,6 +3,8 @@ import { TouchControls } from '../ui/TouchControls';
 import { DialogueSystem } from '../ui/DialogueSystem';
 import { createChapterHeader } from '../ui/ChapterHeader';
 import { SoundFX } from '../audio/SoundFX';
+import { MotionControls } from '../input/MotionControls';
+import { ActivityGuard } from '../game/activityGuard';
 import {
   CH3_BEACH_AFTER,
   CH3_BEACH_BANTER,
@@ -27,6 +29,14 @@ import {
 } from '../game/venueZones';
 
 type Beat = 'intro' | 'beach_trek' | 'beach_water' | 'shack_stories' | 'shower_game' | 'outro';
+
+interface ShowerSpot {
+  sprite: Phaser.GameObjects.Image;
+  ring: Phaser.GameObjects.Arc;
+  kind: 'sand' | 'salt';
+  wetted: boolean;
+  cleaned: boolean;
+}
 
 const BEACH_WALKABLES: PolyZone[] = [
   {
@@ -111,6 +121,8 @@ const SHORELINE_SURF_TRIGGER: CircleTrigger = {
 
 export class Chapter3BeachScene extends Phaser.Scene {
   private controls!: TouchControls;
+  private motion!: MotionControls;
+  private activityGuard!: ActivityGuard;
   private dialogue!: DialogueSystem;
   private debugOverlay!: ZoneDebugOverlay;
   private setHeaderStatus!: (s: string) => void;
@@ -125,13 +137,20 @@ export class Chapter3BeachScene extends Phaser.Scene {
   private objectiveText!: Phaser.GameObjects.Text;
   private beat: Beat = 'intro';
 
-  // Zone 1: Beach Trek stops
+  // Zone 1: Beach Trek stops + Cliff Bay Vista overlay
   private trekStopIdx = 0;
   private trekMarker!: Phaser.GameObjects.Arc;
+  private vistaContainer?: Phaser.GameObjects.Container;
 
-  // Zone 2: Shallow surf Flex (3 streak) & Her POV
+  // Zone 2: Shallow surf Flex (real me_flex anim + pump meter) & Her POV
   private beachMarker!: Phaser.GameObjects.Arc;
   private flexStreak = 0;
+  private flexScore = 0;
+  private flexCharging = false;
+  private flexCharge = 0;
+  private flexChargeDir = 1;
+  private flexMeterGroup!: Phaser.GameObjects.Container;
+  private flexMeterFill!: Phaser.GameObjects.Rectangle;
   private didPov = false;
   private isFlexing = false;
   private herPovOn = false;
@@ -140,7 +159,7 @@ export class Chapter3BeachScene extends Phaser.Scene {
   private povFxPixel?: Phaser.FX.Pixelate;
   private povFxBlur?: Phaser.FX.Blur;
 
-  // Zone 3: Sunset Shack Table & 4 Story Topic Cards
+  // Zone 3: Sunset Shack Table & Unobstructed Bottom Story Topic Pills
   private skyTintOverlay!: Phaser.GameObjects.Rectangle;
   private twilightStars: Phaser.GameObjects.Arc[] = [];
   private shackUiContainer!: Phaser.GameObjects.Container;
@@ -149,14 +168,16 @@ export class Chapter3BeachScene extends Phaser.Scene {
   private readTopics: Set<string> = new Set();
   private shackBusy = false;
 
-  // Epilogue: 15s 2-Bottle Shack Shower
+  // Epilogue: 2-Bottle Bisleri Shower (Wet Salt Patches + Scrub + Water Conservation)
   private showerContainer!: Phaser.GameObjects.Container;
-  private sandSpots: Phaser.GameObjects.Image[] = [];
+  private showerSpots: ShowerSpot[] = [];
   private spongeCursor!: Phaser.GameObjects.Rectangle;
   private waterMeterFill!: Phaser.GameObjects.Rectangle;
   private waterText!: Phaser.GameObjects.Text;
-  private showerTimer = 15;
+  private bottleBadge!: Phaser.GameObjects.Text;
+  private waterLitres = 2.0;
   private spotsRemaining = 10;
+  private firedBottleTwoBanter = false;
   private firedHalfWaterBanter = false;
   private firedLowWaterBanter = false;
 
@@ -168,13 +189,17 @@ export class Chapter3BeachScene extends Phaser.Scene {
     this.beat = 'intro';
     this.trekStopIdx = 0;
     this.flexStreak = 0;
+    this.flexScore = 0;
+    this.flexCharging = false;
+    this.flexCharge = 0;
+    this.flexChargeDir = 1;
     this.didPov = false;
     this.isFlexing = false;
     this.herPovOn = false;
     this.playerSheetKey = this.textures.exists('me_walk_shirtless') ? 'me_walk_shirtless' : 'me_walk';
     this.playerDir = 'down';
     this.gfDir = 'right';
-    this.sandSpots = [];
+    this.showerSpots = [];
     this.twilightStars = [];
     this.topicCardBgs = [];
     this.topicCardLabels = [];
@@ -182,6 +207,9 @@ export class Chapter3BeachScene extends Phaser.Scene {
     this.shackBusy = false;
     this.povFxPixel = undefined;
     this.povFxBlur = undefined;
+    this.waterLitres = 2.0;
+    this.spotsRemaining = 10;
+    this.firedBottleTwoBanter = false;
     this.firedHalfWaterBanter = false;
     this.firedLowWaterBanter = false;
 
@@ -194,13 +222,11 @@ export class Chapter3BeachScene extends Phaser.Scene {
 
     this.skyTintOverlay = this.add.rectangle(320, 180, 640, 360, 0xf59e0b, 0).setDepth(5);
 
-    // GF starts just behind Me on the upper coastal trail
     this.gf = this.add
       .sprite(62, 86, 'gf_walk', getIdleFrame('right'))
       .setDisplaySize(34, 46)
       .setDepth(25);
 
-    // Shirtless Me always leads on the beach trek
     this.player = this.add
       .sprite(84, 98, this.playerSheetKey, getIdleFrame('down'))
       .setDisplaySize(34, 46)
@@ -218,6 +244,21 @@ export class Chapter3BeachScene extends Phaser.Scene {
       .setDepth(15)
       .setVisible(false);
     this.tweens.add({ targets: this.beachMarker, scale: 1.16, duration: 550, yoyo: true, repeat: -1 });
+
+    this.flexMeterGroup = this.add.container(320, 318).setDepth(790).setVisible(false);
+    const fmBg = this.add.rectangle(0, 0, 210, 34, 0x1a1a2e, 0.92).setStrokeStyle(2, 0xfde047);
+    const fmLbl = this.add
+      .text(0, -8, 'HOLD & RELEASE [A] AT GOLD PEAK TO FLEX!', {
+        fontFamily: 'Courier New, monospace',
+        fontSize: '8px',
+        fontStyle: 'bold',
+        color: '#fde047'
+      })
+      .setOrigin(0.5);
+    const fmTrack = this.add.rectangle(0, 7, 172, 10, 0x0f172a).setStrokeStyle(1, 0x64748b);
+    const fmSweet = this.add.rectangle(26, 7, 42, 10, 0x22c55e, 0.55);
+    this.flexMeterFill = this.add.rectangle(-84, 7, 10, 8, 0xfbbf24).setOrigin(0, 0.5);
+    this.flexMeterGroup.add([fmBg, fmLbl, fmTrack, fmSweet, this.flexMeterFill]);
 
     this.povFallbackOverlay = this.add
       .rectangle(320, 180, 640, 360, 0xfef3c7, 0)
@@ -259,6 +300,19 @@ export class Chapter3BeachScene extends Phaser.Scene {
       showB: false,
       visible: false
     });
+    this.motion = new MotionControls(this);
+    this.motion.createToggleBadge(584, 38);
+
+    this.activityGuard = new ActivityGuard(
+      [
+        { speaker: 'gf', expr: 'squint', text: 'Are you rationing Bisleri by just staring at the bottles?' },
+        { speaker: 'me', expr: 'nervous', text: 'Right! Scrubbing salt before the overnight bus!' },
+        { speaker: 'gf', expr: 'happy', text: 'Come on, show me that peak fitness flex already!' }
+      ],
+      4800,
+      5200
+    );
+
     this.dialogue = new DialogueSystem(this);
     this.debugOverlay = new ZoneDebugOverlay(this, BEACH_DEBUG_ZONES, [
       ...TREK_STOP_TRIGGERS,
@@ -269,18 +323,70 @@ export class Chapter3BeachScene extends Phaser.Scene {
 
     this.dialogue.showSequence(CH3_BEACH_SETUP, () => {
       this.beat = 'beach_trek';
+      this.activityGuard.reset(this.time.now);
       this.controls.show();
     });
   }
 
+  private showCliffBayVista(): void {
+    if (this.vistaContainer) {
+      this.vistaContainer.destroy();
+      this.vistaContainer = undefined;
+    }
+    const c = this.add.container(0, 0).setDepth(680).setAlpha(0);
+    const frame = this.add.rectangle(320, 180, 640, 360, 0x0f172a, 0.85);
+    const vistaKey = this.textures.exists('cliff_bay_vista') ? 'cliff_bay_vista' : 'beach_trek_bg';
+    const vistaImg = this.add.image(320, 152, vistaKey).setDisplaySize(540, 240);
+    const border = this.add.rectangle(320, 152, 544, 244, 0x000000, 0).setStrokeStyle(4, 0xf4d58d);
+    const tag = this.add
+      .text(320, 42, '★ GOKARNA CLIFF OVERLOOK ★', {
+        fontFamily: 'Courier New, monospace',
+        fontSize: '11px',
+        fontStyle: 'bold',
+        color: '#1a1a2e',
+        backgroundColor: '#f4d58d',
+        padding: { x: 10, y: 3 }
+      })
+      .setOrigin(0.5);
+    c.add([frame, vistaImg, border, tag]);
+    this.vistaContainer = c;
+
+    this.tweens.add({ targets: c, alpha: 1, duration: 300 });
+    this.tweens.add({
+      targets: vistaImg,
+      scaleX: vistaImg.scaleX * 1.06,
+      scaleY: vistaImg.scaleY * 1.06,
+      duration: 4200,
+      ease: 'Sine.InOut'
+    });
+  }
+
+  private hideCliffBayVista(): void {
+    if (!this.vistaContainer) return;
+    const target = this.vistaContainer;
+    this.vistaContainer = undefined;
+    this.tweens.add({
+      targets: target,
+      alpha: 0,
+      duration: 240,
+      onComplete: () => target.destroy()
+    });
+  }
+
   private triggerNextTrekStop(): void {
+    const isVistaStop = this.trekStopIdx === 0;
     const lines = CH3_BEACH_TREK_STOPS[this.trekStopIdx];
     this.trekStopIdx++;
     this.beat = 'intro';
     this.controls.hide();
     SoundFX.tap();
 
+    if (isVistaStop) {
+      this.showCliffBayVista();
+    }
+
     this.dialogue.showSequence(lines, () => {
+      if (isVistaStop) this.hideCliffBayVista();
       if (this.trekStopIdx < TREK_STOP_TRIGGERS.length) {
         const nextTrig = TREK_STOP_TRIGGERS[this.trekStopIdx];
         this.trekMarker.setPosition(nextTrig.x, nextTrig.y);
@@ -288,7 +394,6 @@ export class Chapter3BeachScene extends Phaser.Scene {
         this.beat = 'beach_trek';
         this.controls.show();
       } else {
-        // Enter Zone 2: Shallow surf Flex & Her POV
         this.trekMarker.setVisible(false);
         this.beachMarker.setVisible(true);
         this.beat = 'beach_water';
@@ -296,45 +401,70 @@ export class Chapter3BeachScene extends Phaser.Scene {
         this.controls.setButtonLabels('FLEX', 'HER POV');
         this.controls.setShowB(true);
         this.controls.show();
+        this.flexMeterGroup.setVisible(true);
+        this.activityGuard.reset(this.time.now);
         this.refreshBeachWaterObjective();
       }
     });
   }
 
-  private playBeachFlexEffect(): void {
+  private playBeachFlexEffect(chargeNorm: number): void {
     if (this.isFlexing) return;
     this.isFlexing = true;
+    this.activityGuard.markAction(this.time.now, 1);
+    const peakHit = chargeNorm >= 0.56 && chargeNorm <= 0.82;
+    this.flexScore += peakHit ? 65 : 35;
     this.flexStreak = Math.min(3, this.flexStreak + 1);
     this.playerDir = 'down';
-    this.player.anims.play(`${this.playerSheetKey}_idle_down`, true);
     SoundFX.chime();
 
-    this.tweens.add({
-      targets: this.player,
-      scaleX: (34 / 48) * 1.22,
-      scaleY: (46 / 64) * 0.88,
-      duration: 140,
-      yoyo: true,
-      repeat: 2,
-      onComplete: () => {
-        if (this.player.scene) this.player.setDisplaySize(34, 46);
-      }
-    });
+    // Play real multi-frame me_flex animation if loaded!
+    if (this.textures.exists('me_flex') && this.anims.exists('me_flex_pump')) {
+      this.player.setTexture('me_flex');
+      this.player.setDisplaySize(46, 46);
+      this.player.anims.play('me_flex_pump', true);
+    } else {
+      this.player.anims.play(`${this.playerSheetKey}_idle_down`, true);
+      this.tweens.add({
+        targets: this.player,
+        scaleX: (34 / 48) * 1.22,
+        scaleY: (46 / 64) * 0.88,
+        duration: 140,
+        yoyo: true,
+        repeat: 2
+      });
+    }
 
-    for (let i = 0; i < 12; i++) {
-      const ang = (Math.PI * 2 * i) / 12;
+    const starCount = peakHit ? 14 : 9;
+    for (let i = 0; i < starCount; i++) {
+      const ang = (Math.PI * 2 * i) / starCount;
       const sx = this.player.x + Math.cos(ang) * 8;
       const sy = this.player.y - 4 + Math.sin(ang) * 8;
-      const spark = this.add.star(sx, sy, 4, 2, 5, 0xfde047, 1).setDepth(38);
+      const spark = this.add.star(sx, sy, 4, 2, 5, peakHit ? 0xfde047 : 0x7dd3fc, 1).setDepth(38);
       this.tweens.add({
         targets: spark,
-        x: sx + Math.cos(ang) * 24,
-        y: sy + Math.sin(ang) * 24 - 10,
+        x: sx + Math.cos(ang) * 26,
+        y: sy + Math.sin(ang) * 26 - 10,
         alpha: 0,
         scale: 0.4,
-        duration: 620,
+        duration: 650,
         onComplete: () => spark.destroy()
       });
+    }
+
+    if (peakHit) {
+      const pop = this.add
+        .text(this.player.x, this.player.y - 30, 'PEAK FLEX! +65', {
+          fontFamily: 'Courier New, monospace',
+          fontSize: '10px',
+          fontStyle: 'bold',
+          color: '#fde047',
+          stroke: '#1a1a2e',
+          strokeThickness: 3
+        })
+        .setOrigin(0.5)
+        .setDepth(60);
+      this.tweens.add({ targets: pop, y: pop.y - 22, alpha: 0, duration: 750, onComplete: () => pop.destroy() });
     }
 
     const banter =
@@ -347,7 +477,12 @@ export class Chapter3BeachScene extends Phaser.Scene {
 
     this.refreshBeachWaterObjective();
     this.checkZone2Done();
-    this.time.delayedCall(900, () => {
+    this.time.delayedCall(920, () => {
+      if (this.player.scene) {
+        this.player.anims.stop();
+        this.player.setTexture(this.playerSheetKey, getIdleFrame('down'));
+        this.player.setDisplaySize(34, 46);
+      }
       this.isFlexing = false;
     });
   }
@@ -356,6 +491,7 @@ export class Chapter3BeachScene extends Phaser.Scene {
     const firstPov = !this.didPov;
     this.herPovOn = !this.herPovOn;
     this.didPov = true;
+    this.activityGuard.markAction(this.time.now, 1);
     SoundFX.tap();
 
     const cam = this.cameras.main;
@@ -392,6 +528,7 @@ export class Chapter3BeachScene extends Phaser.Scene {
   private checkZone2Done(): void {
     if (this.flexStreak >= 3 && this.didPov && this.beat === 'beach_water') {
       this.beat = 'intro';
+      this.flexMeterGroup.setVisible(false);
       this.time.delayedCall(1200, () => {
         if (this.herPovOn) this.toggleHerPov();
         this.beachMarker.setVisible(false);
@@ -413,11 +550,10 @@ export class Chapter3BeachScene extends Phaser.Scene {
         this.bgImage.setTexture('shack_table_bg').setDisplaySize(640, 360);
       }
 
-      // Position both characters seated at the beach shack table under fairy lights
-      this.gf.setPosition(224, 214).setFrame(getIdleFrame('right')).setDepth(26);
-      this.player.setPosition(422, 224).setFrame(getIdleFrame('left')).setDepth(26);
+      // Position characters neatly on sides of the shack table so sunset & seafood platter stay unobstructed!
+      this.gf.setPosition(184, 224).setFrame(getIdleFrame('right')).setDepth(26);
+      this.player.setPosition(456, 228).setFrame(getIdleFrame('left')).setDepth(26);
 
-      // Prepare twilight stars in upper sky (fade in as topics progress)
       for (let i = 0; i < 18; i++) {
         const star = this.add
           .circle(Phaser.Math.Between(30, 610), Phaser.Math.Between(34, 140), 1.3, 0xfffbeb, 0)
@@ -426,7 +562,7 @@ export class Chapter3BeachScene extends Phaser.Scene {
       }
 
       this.setHeaderStatus('ZONE 3/3: SUNSET SHACK');
-      this.objectiveText.setText('Tap all 4 Story Topic Cards at the table!');
+      this.objectiveText.setText('Tap all 4 Story Topic Pills below to share sunset stories!');
       this.buildShackStoryCards();
 
       this.cameras.main.fadeIn(300, 26, 18, 22);
@@ -437,27 +573,25 @@ export class Chapter3BeachScene extends Phaser.Scene {
   }
 
   private buildShackStoryCards(): void {
+    // Compact bottom-docked 4-pill bar leaving the center sunset & food table completely clear
     this.shackUiContainer = this.add.container(0, 0).setDepth(750).setVisible(false);
-    const coords = [
-      { x: 164, y: 112 },
-      { x: 476, y: 112 },
-      { x: 164, y: 162 },
-      { x: 476, y: 162 }
-    ];
+    const barBg = this.add.rectangle(320, 332, 624, 46, 0x1a1a2e, 0.84).setStrokeStyle(2, 0xc89f68);
+    this.shackUiContainer.add(barBg);
 
+    const xs = [92, 244, 396, 548];
     CH3_SHACK_TOPICS.forEach((topic, idx) => {
-      const pos = coords[idx];
       const bg = this.add
-        .rectangle(pos.x, pos.y, 198, 38, 0x2b1810, 0.92)
+        .rectangle(xs[idx], 332, 144, 32, 0x3b2820, 0.96)
         .setStrokeStyle(2, 0xf4d58d)
         .setInteractive({ useHandCursor: true });
       const lbl = this.add
-        .text(pos.x, pos.y, topic.title, {
+        .text(xs[idx], 332, topic.title, {
           fontFamily: 'Courier New, monospace',
-          fontSize: '10px',
+          fontSize: '9px',
           fontStyle: 'bold',
           color: '#fff6e5',
-          align: 'center'
+          align: 'center',
+          wordWrap: { width: 136 }
         })
         .setOrigin(0.5);
 
@@ -477,7 +611,6 @@ export class Chapter3BeachScene extends Phaser.Scene {
     this.shackBusy = true;
     this.shackUiContainer.setVisible(false);
 
-    // Beer-clink animation between two beer mugs at the table!
     const beerKey = this.textures.exists('beer_mug') ? 'beer_mug' : 'keepsake_water_bottles';
     const mugL = this.add.image(286, 224, beerKey).setDisplaySize(24, 28).setDepth(45);
     const mugR = this.add.image(354, 224, beerKey).setDisplaySize(24, 28).setFlipX(true).setDepth(45);
@@ -512,7 +645,7 @@ export class Chapter3BeachScene extends Phaser.Scene {
     this.dialogue.showSequence(topic.lines, () => {
       this.shackBusy = false;
       if (this.readTopics.size >= CH3_SHACK_TOPICS.length) {
-        this.objectiveText.setText('Twilight settled in... time for the famous 2-bottle shower!');
+        this.objectiveText.setText('Night fell and the sea salt feels sticky... shower time!');
         this.time.delayedCall(650, () => {
           this.dialogue.showSequence(CH3_SHOWER_SETUP, () => {
             this.startShackShowerMiniGame();
@@ -521,7 +654,7 @@ export class Chapter3BeachScene extends Phaser.Scene {
       } else {
         this.shackUiContainer.setVisible(true);
         this.objectiveText.setText(
-          `Stories Shared (${this.readTopics.size}/4): Pick another topic card!`
+          `Stories Shared (${this.readTopics.size}/4): Pick another topic below!`
         );
       }
     });
@@ -546,35 +679,47 @@ export class Chapter3BeachScene extends Phaser.Scene {
   private startShackShowerMiniGame(): void {
     this.beat = 'shower_game';
     this.shackUiContainer.setVisible(false);
-    this.setHeaderStatus('EPILOGUE: 2-BOTTLE SHOWER');
-    this.objectiveText.setText('SCRUB ALL SAND! Tap spots or D-Pad + A before 2 bottles run dry!');
-    this.controls.setButtonLabels('SCRUB', '');
-    this.controls.setShowB(false);
+    this.setHeaderStatus('EPILOGUE: 2 BISLERI BOTTLES');
+    this.objectiveText.setText('POUR [B] on crusty SALT spots, then SCRUB [A] / Tap all 10 spots!');
+    this.controls.setButtonLabels('SCRUB', 'POUR');
+    this.controls.setShowB(true);
+    this.controls.setShowDpad(true);
     this.controls.show();
+    this.motion.calibrate();
+    this.activityGuard.reset(this.time.now);
 
-    this.showerTimer = 15;
+    this.waterLitres = 2.0;
     this.spotsRemaining = 10;
 
     this.showerContainer = this.add.container(0, 0).setDepth(780);
-    const dim = this.add.rectangle(320, 180, 640, 360, 0x0f172a, 0.72);
-    const panel = this.add.rectangle(320, 174, 340, 224, 0x3b2820).setStrokeStyle(3, 0xf4d58d);
+    const dim = this.add.rectangle(320, 180, 640, 360, 0x0f172a, 0.74);
+    const panel = this.add.rectangle(320, 174, 356, 232, 0x3b2820).setStrokeStyle(3, 0xf4d58d);
 
     const title = this.add
-      .text(320, 82, 'SHACK SHOWER PANIC! (15s)', {
+      .text(320, 78, 'EMERGENCY 2-BISLERI SHOWER!', {
         fontFamily: 'Courier New, monospace',
-        fontSize: '13px',
+        fontSize: '12px',
         fontStyle: 'bold',
         color: '#fde047'
       })
       .setOrigin(0.5);
 
-    this.showerContainer.add([dim, panel, title]);
-    this.showerContainer.add(this.add.image(208, 120, 'keepsake_water_bottles').setDisplaySize(28, 28));
+    this.bottleBadge = this.add
+      .text(320, 96, 'BOTTLE #1 ACTIVE  |  TAP SALT TO WET OR USE [B] POUR', {
+        fontFamily: 'Courier New, monospace',
+        fontSize: '8px',
+        fontStyle: 'bold',
+        color: '#bae6fd'
+      })
+      .setOrigin(0.5);
+
+    this.showerContainer.add([dim, panel, title, this.bottleBadge]);
+    this.showerContainer.add(this.add.image(204, 120, 'keepsake_water_bottles').setDisplaySize(28, 28));
 
     const meterBg = this.add.rectangle(340, 120, 180, 16, 0x1e293b).setStrokeStyle(2, 0x93c5fd);
     this.waterMeterFill = this.add.rectangle(252, 120, 176, 10, 0x38bdf8).setOrigin(0, 0.5);
     this.waterText = this.add
-      .text(442, 120, '2.0 BTL', {
+      .text(436, 120, '2.00 L', {
         fontFamily: 'Courier New, monospace',
         fontSize: '10px',
         fontStyle: 'bold',
@@ -583,47 +728,117 @@ export class Chapter3BeachScene extends Phaser.Scene {
       .setOrigin(0, 0.5);
 
     const sandySprite = this.add
-      .sprite(320, 204, this.playerSheetKey, getIdleFrame('down'))
+      .sprite(320, 206, this.playerSheetKey, getIdleFrame('down'))
       .setDisplaySize(84, 112);
     this.showerContainer.add([meterBg, this.waterMeterFill, this.waterText, sandySprite]);
 
-    this.sandSpots = [];
+    this.showerSpots = [];
     for (let i = 0; i < 10; i++) {
       const sx = 320 + Phaser.Math.Between(-36, 36);
-      const sy = 204 + Phaser.Math.Between(-42, 42);
-      const spot = this.add.image(sx, sy, 'sand_spot').setDisplaySize(24, 24).setInteractive({ useHandCursor: true });
-      spot.on('pointerdown', () => this.scrubSpot(spot));
+      const sy = 206 + Phaser.Math.Between(-42, 42);
+      const isSalt = i < 4;
+      const ring = this.add
+        .circle(sx, sy, 13, 0x000000, 0)
+        .setStrokeStyle(2, isSalt ? 0xf8fafc : 0xfbbf24, isSalt ? 0.9 : 0);
+      const spot = this.add
+        .image(sx, sy, 'sand_spot')
+        .setDisplaySize(24, 24)
+        .setInteractive({ useHandCursor: true });
+      if (isSalt) spot.setTint(0xe0f2fe);
+
+      const entry: ShowerSpot = {
+        sprite: spot,
+        ring,
+        kind: isSalt ? 'salt' : 'sand',
+        wetted: !isSalt,
+        cleaned: false
+      };
+
+      spot.on('pointerdown', () => this.interactShowerSpot(entry, isSalt && !entry.wetted));
       spot.on('pointerover', (pointer: Phaser.Input.Pointer) => {
-        if (pointer.isDown) this.scrubSpot(spot);
+        if (pointer.isDown) this.interactShowerSpot(entry, false);
       });
-      this.sandSpots.push(spot);
-      this.showerContainer.add(spot);
+
+      this.showerSpots.push(entry);
+      this.showerContainer.add([ring, spot]);
     }
 
-    this.spongeCursor = this.add.rectangle(320, 204, 28, 28, 0xfef08a, 0.35).setStrokeStyle(2, 0xfde047);
+    this.spongeCursor = this.add.rectangle(320, 206, 28, 28, 0xfef08a, 0.35).setStrokeStyle(2, 0xfde047);
     this.showerContainer.add(this.spongeCursor);
   }
 
-  private scrubSpot(spot: Phaser.GameObjects.Image): void {
-    if (!spot.visible || this.beat !== 'shower_game') return;
-    spot.setVisible(false);
-    this.spotsRemaining--;
-    SoundFX.splash();
+  private spendWater(litres: number): void {
+    this.waterLitres = Math.max(0, this.waterLitres - litres);
+    const ratio = this.waterLitres / 2.0;
+    this.waterMeterFill.width = 176 * ratio;
+    this.waterMeterFill.setFillStyle(ratio <= 0.25 ? 0xef4444 : ratio <= 0.5 ? 0xfbbf24 : 0x38bdf8);
+    this.waterText.setText(`${this.waterLitres.toFixed(2)} L`);
 
-    const pop = this.add
-      .text(spot.x, spot.y, '*wash!*', {
-        fontFamily: 'Courier New, monospace',
-        fontSize: '10px',
-        fontStyle: 'bold',
-        color: '#7dd3fc'
-      })
-      .setOrigin(0.5)
-      .setDepth(800);
-    this.tweens.add({ targets: pop, y: spot.y - 20, alpha: 0, duration: 400, onComplete: () => pop.destroy() });
+    if (!this.firedBottleTwoBanter && this.waterLitres <= 1.0) {
+      this.firedBottleTwoBanter = true;
+      this.bottleBadge.setText('BOTTLE #2 OPEN! RATION EVERY DROP!').setColor('#fde047');
+      this.dialogue.showBanter(CH3_SHOWER_BANTER.bottleTwo, 2500);
+    } else if (!this.firedHalfWaterBanter && this.waterLitres <= 0.85) {
+      this.firedHalfWaterBanter = true;
+      this.dialogue.showBanter(CH3_SHOWER_BANTER.halfWater, 2400);
+    } else if (!this.firedLowWaterBanter && this.waterLitres <= 0.35) {
+      this.firedLowWaterBanter = true;
+      this.dialogue.showBanter(CH3_SHOWER_BANTER.lowWater, 2400);
+    }
+  }
+
+  private interactShowerSpot(entry: ShowerSpot, forcePour: boolean): void {
+    if (entry.cleaned || this.beat !== 'shower_game') return;
+    this.activityGuard.markAction(this.time.now, 1);
+
+    if (!entry.wetted) {
+      if (!forcePour && !this.controls.isBDown()) {
+        // First tap on a crusty salt patch wets it using a Bisleri splash
+        entry.wetted = true;
+        entry.sprite.clearTint();
+        entry.ring.setStrokeStyle(2, 0x38bdf8, 0.9);
+        this.spendWater(0.11);
+        SoundFX.splash();
+        this.spawnShowerPop(entry.sprite.x, entry.sprite.y, '*bisleri splash!*', '#38bdf8');
+        if (this.waterLitres <= 0) this.finishChapter(false);
+        return;
+      }
+      entry.wetted = true;
+      entry.sprite.clearTint();
+      entry.ring.setStrokeStyle(2, 0x38bdf8, 0.9);
+      this.spendWater(0.1);
+      SoundFX.splash();
+      this.spawnShowerPop(entry.sprite.x, entry.sprite.y, '*wetted!*', '#38bdf8');
+      if (this.waterLitres <= 0) this.finishChapter(false);
+      return;
+    }
+
+    entry.cleaned = true;
+    entry.sprite.setVisible(false);
+    entry.ring.setVisible(false);
+    this.spotsRemaining--;
+    this.spendWater(0.06);
+    SoundFX.splash();
+    this.spawnShowerPop(entry.sprite.x, entry.sprite.y, '*scrub!*', '#86efac');
 
     if (this.spotsRemaining <= 0) {
       this.finishChapter(true);
+    } else if (this.waterLitres <= 0) {
+      this.finishChapter(false);
     }
+  }
+
+  private spawnShowerPop(x: number, y: number, label: string, color: string): void {
+    const pop = this.add
+      .text(x, y, label, {
+        fontFamily: 'Courier New, monospace',
+        fontSize: '9px',
+        fontStyle: 'bold',
+        color
+      })
+      .setOrigin(0.5)
+      .setDepth(800);
+    this.tweens.add({ targets: pop, y: y - 20, alpha: 0, duration: 420, onComplete: () => pop.destroy() });
   }
 
   private finishChapter(allClean: boolean): void {
@@ -631,18 +846,32 @@ export class Chapter3BeachScene extends Phaser.Scene {
     this.controls.hide();
     this.dialogue.hideBanter();
 
+    const wfScore = Number(this.registry.get('ch3WaterfallScore') ?? 180);
+    const showerScore = (10 - this.spotsRemaining) * 25 + Math.round(this.waterLitres * 160);
+    const totalScore = wfScore + this.flexScore + showerScore;
+    const stars: 1 | 2 | 3 = !allClean ? 1 : this.waterLitres >= 0.45 ? 3 : 2;
+    const rankLabel =
+      stars === 3
+        ? 'Bisleri Conservationist'
+        : stars === 2
+          ? 'Sunset Shack Survivor'
+          : 'Salty Bus Boarder';
+
     this.dialogue.showSequence(CH3_DEBRIEF, () => {
       this.scene.start('PhotoRevealScene', {
         chapterId: 'ch3',
         usedAltEnding: !allClean,
+        score: totalScore,
+        stars,
+        rankLabel,
         summaryStat: allClean
-          ? 'Shack Shower: 100% Sand-Free!'
-          : `Sand Left: ${this.spotsRemaining} spots (Free Exfoliation!)`
+          ? `100% Clean! (${this.waterLitres.toFixed(2)}L Bisleri saved!)`
+          : `Out of Bisleri! (${this.spotsRemaining} salty spots left)`
       });
     });
   }
 
-  public update(_time: number, deltaMs: number): void {
+  public update(time: number, deltaMs: number): void {
     const dt = deltaMs / 1000;
     this.debugOverlay.updatePlayerPos(this.player.x, this.player.y);
 
@@ -651,6 +880,9 @@ export class Chapter3BeachScene extends Phaser.Scene {
       const speed = 135;
 
       if (!this.isFlexing) {
+        if (Math.abs(vec.x) > 0.15 || Math.abs(vec.y) > 0.15) {
+          this.activityGuard.markAction(time, 0.05);
+        }
         const next = moveWithinZones(
           this.player.x,
           this.player.y,
@@ -662,7 +894,6 @@ export class Chapter3BeachScene extends Phaser.Scene {
         this.playerDir = updateCharacterWalkState(this.player, this.playerSheetKey, vec.x, vec.y, this.playerDir);
       }
 
-      // GF trails along dry trail & stops safely on dry sand (never past ankle-deep x=284!)
       const gfTargetX = Phaser.Math.Clamp(this.player.x - 42, 46, 282);
       const gfTargetY = Phaser.Math.Clamp(this.player.y - 14, 72, 245);
       const dxGf = gfTargetX - this.gf.x;
@@ -694,52 +925,93 @@ export class Chapter3BeachScene extends Phaser.Scene {
           SHORELINE_SURF_TRIGGER.y
         );
         const nearSurf = distSurf <= SHORELINE_SURF_TRIGGER.radius + 26 || this.player.x >= 295;
-        if (this.controls.consumeJustPressedA()) {
-          if (nearSurf) {
-            this.playBeachFlexEffect();
-          } else {
-            this.objectiveText.setText('Walk into the glowing shallow surf (Right) to FLEX!');
+
+        if (this.controls.isADown() && nearSurf && !this.isFlexing) {
+          this.flexCharging = true;
+          this.activityGuard.markAction(time, 0.1);
+          this.flexCharge += this.flexChargeDir * 1.45 * dt;
+          if (this.flexCharge >= 1) {
+            this.flexCharge = 1;
+            this.flexChargeDir = -1;
+          } else if (this.flexCharge <= 0) {
+            this.flexCharge = 0;
+            this.flexChargeDir = 1;
           }
+        } else if (this.flexCharging) {
+          this.flexCharging = false;
+          this.playBeachFlexEffect(this.flexCharge);
+          this.flexCharge = 0;
+          this.flexChargeDir = 1;
+        } else if (this.controls.consumeJustPressedA() && !nearSurf) {
+          this.objectiveText.setText('Walk into the glowing shallow surf (Right) to FLEX!');
         }
+
+        this.flexMeterFill.width = 168 * this.flexCharge;
+        this.flexMeterFill.setFillStyle(
+          this.flexCharge >= 0.56 && this.flexCharge <= 0.82 ? 0x22c55e : 0xfbbf24
+        );
+
         if (this.controls.consumeJustPressedB()) {
           this.toggleHerPov();
         }
+      }
+
+      const idleQuip = this.activityGuard.pollIdleQuip(time);
+      if (idleQuip && this.beat === 'beach_water') {
+        this.dialogue.showBanter(idleQuip, 2200);
       }
       return;
     }
 
     if (this.beat === 'shower_game') {
-      this.showerTimer = Math.max(0, this.showerTimer - dt);
-      const ratio = this.showerTimer / 15;
-      this.waterMeterFill.width = 176 * ratio;
-      this.waterText.setText(`${(ratio * 2).toFixed(1)} BTL`);
-
-      if (!this.firedHalfWaterBanter && ratio <= 0.5) {
-        this.firedHalfWaterBanter = true;
-        this.dialogue.showBanter(CH3_SHOWER_BANTER.halfWater, 2600);
-      } else if (!this.firedLowWaterBanter && ratio <= 0.25) {
-        this.firedLowWaterBanter = true;
-        this.dialogue.showBanter(CH3_SHOWER_BANTER.lowWater, 2600);
+      const vec = this.controls.getVector();
+      const tilt = this.motion.getTiltVector();
+      const moveX = Phaser.Math.Clamp(vec.x + tilt.x * 1.15, -1, 1);
+      const moveY = Phaser.Math.Clamp(vec.y + tilt.y * 1.15, -1, 1);
+      if (Math.abs(moveX) > 0.15 || Math.abs(moveY) > 0.15) {
+        this.activityGuard.markAction(time, 0.04);
       }
 
-      const vec = this.controls.getVector();
-      this.spongeCursor.x = Phaser.Math.Clamp(this.spongeCursor.x + vec.x * 165 * dt, 265, 375);
-      this.spongeCursor.y = Phaser.Math.Clamp(this.spongeCursor.y + vec.y * 165 * dt, 152, 260);
+      this.spongeCursor.x = Phaser.Math.Clamp(this.spongeCursor.x + moveX * 165 * dt, 265, 375);
+      this.spongeCursor.y = Phaser.Math.Clamp(this.spongeCursor.y + moveY * 165 * dt, 152, 260);
 
-      if (this.controls.consumeJustPressedA() || this.controls.isADown()) {
-        for (const spot of this.sandSpots) {
+      const pouring = this.controls.consumeJustPressedB();
+      const scrubbing = this.controls.consumeJustPressedA();
+
+      if (pouring) {
+        let hitSalt = false;
+        for (const spot of this.showerSpots) {
           if (
-            spot.visible &&
-            Phaser.Math.Distance.Between(this.spongeCursor.x, this.spongeCursor.y, spot.x, spot.y) < 28
+            !spot.cleaned &&
+            !spot.wetted &&
+            Phaser.Math.Distance.Between(this.spongeCursor.x, this.spongeCursor.y, spot.sprite.x, spot.sprite.y) < 32
           ) {
-            this.scrubSpot(spot);
+            this.interactShowerSpot(spot, true);
+            hitSalt = true;
+            break;
+          }
+        }
+        if (!hitSalt) {
+          this.activityGuard.markAction(time, 1);
+          this.spendWater(0.08);
+          SoundFX.splash();
+          this.spawnShowerPop(this.spongeCursor.x, this.spongeCursor.y, '*splash!*', '#7dd3fc');
+          if (this.waterLitres <= 0) this.finishChapter(false);
+        }
+      } else if (scrubbing) {
+        for (const spot of this.showerSpots) {
+          if (
+            !spot.cleaned &&
+            Phaser.Math.Distance.Between(this.spongeCursor.x, this.spongeCursor.y, spot.sprite.x, spot.sprite.y) < 30
+          ) {
+            this.interactShowerSpot(spot, false);
+            break;
           }
         }
       }
 
-      if (this.showerTimer <= 0 && this.beat === 'shower_game') {
-        this.finishChapter(false);
-      }
+      const idleQuip = this.activityGuard.pollIdleQuip(time);
+      if (idleQuip) this.dialogue.showBanter(idleQuip, 2300);
     }
   }
 }

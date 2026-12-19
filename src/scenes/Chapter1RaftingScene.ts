@@ -13,12 +13,15 @@ import {
   type Ch1CatchPhrase
 } from '../data/dialogues';
 import { getIdleFrame } from '../textures/CharacterAnimations';
+import { MotionControls } from '../input/MotionControls';
+import { ActivityGuard } from '../game/activityGuard';
 
 interface RiverItem {
-  sprite: Phaser.GameObjects.Image;
-  kind: 'splash' | 'waterfall' | 'rock';
+  sprite: Phaser.GameObjects.Image | Phaser.GameObjects.Arc;
+  kind: 'splash' | 'waterfall' | 'rock' | 'golden_rapid';
   speedY: number;
   collected: boolean;
+  closeCalled?: boolean;
 }
 
 const FEAR_STATES: Array<{ key: string; label: string; color: string; amp: number; freq: number }> = [
@@ -31,6 +34,8 @@ const FEAR_STATES: Array<{ key: string; label: string; color: string; amp: numbe
 
 export class Chapter1RaftingScene extends Phaser.Scene {
   private controls!: TouchControls;
+  private motion!: MotionControls;
+  private activityGuard!: ActivityGuard;
   private dialogue!: DialogueSystem;
   private setHeaderStatus!: (s: string) => void;
 
@@ -58,6 +63,8 @@ export class Chapter1RaftingScene extends Phaser.Scene {
   private timeLeft = 30;
   private score = 0;
   private soakCount = 0;
+  private streak = 0;
+  private maxStreak = 0;
   private fearLevel = 0;
   private rockHits = 0;
   private spawnTimer = 0;
@@ -69,6 +76,8 @@ export class Chapter1RaftingScene extends Phaser.Scene {
 
   // Live banter trigger flags
   private firedZorbingBanter = false;
+  private spawnedGoldenRapid = false;
+  private comboText!: Phaser.GameObjects.Text;
 
   private readonly cheerLines = [
     'Just sit in front and chill!',
@@ -89,6 +98,8 @@ export class Chapter1RaftingScene extends Phaser.Scene {
     this.timeLeft = 30;
     this.score = 0;
     this.soakCount = 0;
+    this.streak = 0;
+    this.maxStreak = 0;
     this.fearLevel = 0;
     this.rockHits = 0;
     this.spawnTimer = 0;
@@ -98,6 +109,7 @@ export class Chapter1RaftingScene extends Phaser.Scene {
     this.lastBanterAt = -5000;
     this.usedPhraseIndices = new Set();
     this.firedZorbingBanter = false;
+    this.spawnedGoldenRapid = false;
     this.items = [];
     this.riverLines = [];
     this.bankTrees = [];
@@ -133,12 +145,34 @@ export class Chapter1RaftingScene extends Phaser.Scene {
     this.setHeaderStatus('TIME 30s | PTS 0');
 
     this.createGfReactionHud();
+    this.comboText = this.add
+      .text(584, 134, 'STREAK x1', {
+        fontFamily: 'Courier New, monospace',
+        fontSize: '9px',
+        fontStyle: 'bold',
+        color: '#fde047',
+        backgroundColor: '#1a1a2edd',
+        padding: { x: 5, y: 2 }
+      })
+      .setOrigin(0.5)
+      .setDepth(800);
 
     this.controls = new TouchControls(this, {
       aLabel: 'PADDLE',
       showB: false,
       visible: false
     });
+    this.motion = new MotionControls(this);
+    this.motion.createToggleBadge(584, 152);
+    this.activityGuard = new ActivityGuard(
+      [
+        { speaker: 'gf', expr: 'squint', text: 'Hello?? Are you even steering the raft?!' },
+        { speaker: 'me', expr: 'smirk', text: 'Oops, got distracted! Grabbing the paddle!' },
+        { speaker: 'gf', expr: 'uneasy', text: "Do something, Water-Type! We're drifting!" }
+      ],
+      4500,
+      5000
+    );
     this.dialogue = new DialogueSystem(this);
 
     this.cameras.main.fadeIn(250, 26, 26, 46);
@@ -146,6 +180,8 @@ export class Chapter1RaftingScene extends Phaser.Scene {
     // Beat 1: Setup
     this.dialogue.showSequence(CH1_SETUP, () => {
       this.playing = true;
+      this.motion.calibrate();
+      this.activityGuard.reset(this.time.now);
       this.controls.show();
       this.showCheerLine('Just sit in front and chill!');
     });
@@ -408,9 +444,23 @@ export class Chapter1RaftingScene extends Phaser.Scene {
       this.triggerMidgameBanter('tease', CH1_BANTER.zorbing);
     }
 
-    // Raft steering
+    if (!this.spawnedGoldenRapid && this.timeLeft <= 12 && this.activityGuard.hasEngaged(1)) {
+      this.spawnedGoldenRapid = true;
+      const gx = Phaser.Math.Between(180, 460);
+      const ring = this.add.circle(gx, -26, 20, 0xfde047, 0.25).setStrokeStyle(3, 0xfbbf24).setDepth(16);
+      this.items.push({ sprite: ring, kind: 'golden_rapid', speedY: 130, collected: false });
+    }
+
+    // Raft steering (Touch/Keys + Default-ON Gyro tilt)
     const vec = this.controls.getVector();
+    const tilt = this.motion.getTiltVector();
+    const steerX = Phaser.Math.Clamp(vec.x + tilt.x * 1.15, -1, 1);
+    const steerY = Phaser.Math.Clamp(vec.y + tilt.y * 0.75, -1, 1);
+    if (Math.abs(vec.x) > 0.15 || Math.abs(vec.y) > 0.15 || Math.abs(tilt.x) > 0.18) {
+      this.activityGuard.markAction(time, 0.05);
+    }
     if (this.controls.consumeJustPressedA()) {
+      this.activityGuard.markAction(time, 1);
       this.dashBoost = 95;
       SoundFX.splash();
       this.spawnSplashBurst(this.raft.x, this.raft.y + 34, 2, 0.75);
@@ -418,10 +468,10 @@ export class Chapter1RaftingScene extends Phaser.Scene {
     }
     this.dashBoost = Math.max(0, this.dashBoost - 140 * dt);
 
-    const targetVx = vec.x * 235;
+    const targetVx = steerX * 235;
     this.raftVx = Phaser.Math.Linear(this.raftVx, targetVx, Math.min(1, dt * 10));
     this.raft.x = Phaser.Math.Clamp(this.raft.x + this.raftVx * dt, 134, 506);
-    this.raft.y = Phaser.Math.Clamp(this.raft.y + vec.y * 120 * dt, 185, 308);
+    this.raft.y = Phaser.Math.Clamp(this.raft.y + steerY * 120 * dt, 185, 308);
     this.raft.setRotation(this.raftVx * 0.0012);
 
     if (this.cheerTimer > 0) {
@@ -441,12 +491,27 @@ export class Chapter1RaftingScene extends Phaser.Scene {
       item.sprite.y += (item.speedY + this.dashBoost * 0.6) * dt;
 
       if (!item.collected) {
-        const hitDist = item.kind === 'waterfall' ? 38 : 26;
+        const hitDist = item.kind === 'waterfall' ? 38 : item.kind === 'golden_rapid' ? 32 : 26;
         const dist = Phaser.Math.Distance.Between(this.raft.x, this.raft.y, item.sprite.x, item.sprite.y);
         if (dist < hitDist) {
           item.collected = true;
-          if (item.kind === 'splash' || item.kind === 'waterfall') {
-            const pts = item.kind === 'waterfall' ? 35 : 15;
+          this.activityGuard.markAction(time, 1);
+          if (item.kind === 'golden_rapid') {
+            this.streak++;
+            this.maxStreak = Math.max(this.maxStreak, this.streak);
+            const bonus = 50;
+            this.score += bonus;
+            this.soakCount++;
+            this.fearLevel = Math.min(4, this.fearLevel + 1);
+            SoundFX.chime();
+            this.spawnSplashBurst(item.sprite.x, item.sprite.y, 6, 1.3);
+            this.spawnFloatingScore(item.sprite.x, item.sprite.y, 'ZORB RAPID! +50', '#fde047');
+            item.sprite.setAlpha(0.15);
+          } else if (item.kind === 'splash' || item.kind === 'waterfall') {
+            this.streak++;
+            this.maxStreak = Math.max(this.maxStreak, this.streak);
+            const mult = this.streak >= 5 ? 3 : this.streak >= 3 ? 2 : 1;
+            const pts = (item.kind === 'waterfall' ? 35 : 15) * mult;
             this.score += pts;
             this.soakCount++;
             this.fearLevel = Math.min(4, this.fearLevel + 1);
@@ -461,7 +526,7 @@ export class Chapter1RaftingScene extends Phaser.Scene {
             this.spawnFloatingScore(
               item.sprite.x,
               item.sprite.y,
-              item.kind === 'waterfall' ? 'WATER-TYPE MEGA! +35' : 'SPLASH! +15',
+              item.kind === 'waterfall' ? `WATER-TYPE MEGA! +${pts}` : `SPLASH! +${pts}`,
               '#fde047'
             );
             this.showCheerLine(Phaser.Utils.Array.GetRandom(this.cheerLines));
@@ -476,14 +541,25 @@ export class Chapter1RaftingScene extends Phaser.Scene {
               this.triggerMidgameBanter(Math.random() < 0.7 ? 'hit' : 'tease');
             }
           } else {
+            this.streak = 0;
             this.rockHits++;
             SoundFX.bump();
             this.raftVx = this.raft.x < item.sprite.x ? -240 : 240;
-            this.spawnFloatingScore(item.sprite.x, item.sprite.y, 'BONK! Oops!', '#fca5a5');
+            this.spawnFloatingScore(item.sprite.x, item.sprite.y, 'BONK! Streak Lost', '#fca5a5');
             this.showCheerLine('Just a minor river speedbump!');
             this.cameras.main.shake(140, 0.008);
             this.triggerMidgameBanter('dodge');
           }
+        } else if (
+          item.kind === 'rock' &&
+          !item.closeCalled &&
+          item.sprite.y > this.raft.y + 18 &&
+          dist < 52
+        ) {
+          item.closeCalled = true;
+          this.score += 10;
+          SoundFX.tap();
+          this.spawnFloatingScore(this.raft.x, this.raft.y - 24, 'CLOSE CALL! +10', '#86efac');
         }
       }
 
@@ -493,10 +569,24 @@ export class Chapter1RaftingScene extends Phaser.Scene {
       }
     }
 
+    const multNow = this.streak >= 5 ? 3 : this.streak >= 3 ? 2 : 1;
+    this.comboText.setText(multNow > 1 ? `STREAK x${multNow}!` : `STREAK ${this.streak}`);
+    this.comboText.setColor(multNow >= 3 ? '#fb7185' : multNow === 2 ? '#fde047' : '#a7f3d0');
+
+    const idleQuip = this.activityGuard.pollIdleQuip(time);
+    if (idleQuip) {
+      this.dialogue.showBanter(idleQuip, 2400);
+    }
+
     this.updateGfReaction(time);
 
     if (this.timeLeft <= 0) {
-      this.startWaterfallDropFinale();
+      if (!this.activityGuard.hasEngaged(2)) {
+        this.timeLeft = 2.0;
+        this.setHeaderStatus('STEER OR PADDLE FIRST! | PTS ' + this.score);
+      } else {
+        this.startWaterfallDropFinale();
+      }
     }
   }
 
@@ -662,11 +752,17 @@ export class Chapter1RaftingScene extends Phaser.Scene {
     this.gfFrame.setPosition(this.gfFrameBase.x, this.gfFrameBase.y);
 
     const usedAlt = this.score < 90;
+    const stars: 1 | 2 | 3 = this.score >= 220 ? 3 : this.score >= 100 ? 2 : 1;
+    const rankLabel =
+      stars === 3 ? 'Supreme Water-Type' : stars === 2 ? 'Rapid Wrangler' : 'Bouncy Rafter';
     this.dialogue.showSequence(CH1_DEBRIEF, () => {
       this.scene.start('PhotoRevealScene', {
         chapterId: 'ch1',
         usedAltEnding: usedAlt,
-        summaryStat: `Water-Type Score: ${this.score} pts | Splashes: ${this.soakCount} (Fear ${this.fearLevel}/4)`
+        score: this.score,
+        stars,
+        rankLabel,
+        summaryStat: `Score: ${this.score} pts | Splashes: ${this.soakCount} | Max Streak: ${this.maxStreak}`
       });
     });
   }

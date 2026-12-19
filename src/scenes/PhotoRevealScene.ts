@@ -8,6 +8,9 @@ export interface PhotoRevealData {
   chapterId: string;
   usedAltEnding?: boolean;
   summaryStat?: string;
+  score?: number;
+  stars?: 1 | 2 | 3;
+  rankLabel?: string;
 }
 
 export class PhotoRevealScene extends Phaser.Scene {
@@ -20,6 +23,17 @@ export class PhotoRevealScene extends Phaser.Scene {
     const keepsake = getKeepsakeById(chapter.keepsakeId);
 
     const { isNewKeepsake } = SaveManager.completeChapter(chapter.id, chapter.keepsakeId);
+    const hasScore = typeof data?.score === 'number';
+    const earnedStars: 1 | 2 | 3 = data?.stars ?? (data?.usedAltEnding ? 1 : 2);
+    const earnedScore = data?.score ?? (data?.usedAltEnding ? 50 : 100);
+    const rankLabel = data?.rankLabel ?? (earnedStars === 3 ? 'Gold Memory' : earnedStars === 2 ? 'Silver Memory' : 'Chaotic Good');
+    const { isNewBest } = SaveManager.recordChapterResult(
+      chapter.id,
+      earnedScore,
+      earnedStars,
+      rankLabel,
+      Boolean(data?.usedAltEnding)
+    );
 
     SoundFX.cameraShutter();
     this.time.delayedCall(200, () => SoundFX.chime());
@@ -75,19 +89,30 @@ export class PhotoRevealScene extends Phaser.Scene {
 
     // Right: Memory note + Keepsake Unlocked card + Actions
     this.add
-      .text(468, 46, `CHAPTER ${chapter.number} COMPLETE!`, {
+      .text(468, 42, `CHAPTER ${chapter.number} COMPLETE!`, {
         fontFamily: 'Courier New, monospace',
-        fontSize: '16px',
+        fontSize: '15px',
         fontStyle: 'bold',
         color: '#f4d58d'
       })
       .setOrigin(0.5);
 
+    const starStr = `${'★'.repeat(earnedStars)}${'☆'.repeat(3 - earnedStars)}`;
+    const recordTag = hasScore && isNewBest ? '  NEW BEST!' : '';
+    this.add
+      .text(468, 60, `${starStr}  ${rankLabel}${hasScore ? ` (${earnedScore} pts)` : ''}${recordTag}`, {
+        fontFamily: 'Courier New, monospace',
+        fontSize: '10px',
+        fontStyle: 'bold',
+        color: isNewBest ? '#fde047' : '#a7f3d0'
+      })
+      .setOrigin(0.5);
+
     if (data?.summaryStat) {
       this.add
-        .text(468, 68, data.summaryStat, {
+        .text(468, 76, data.summaryStat, {
           fontFamily: 'Courier New, monospace',
-          fontSize: '11px',
+          fontSize: '10px',
           fontStyle: 'bold',
           color: '#93c5fd'
         })
@@ -140,11 +165,11 @@ export class PhotoRevealScene extends Phaser.Scene {
         .setOrigin(0, 0.5);
     }
 
-    // Bottom buttons
+    // Bottom buttons: Menu | Replay | Next (or Keepsake Box)
     const menuBtn = this.add
-      .text(398, 304, 'SCRAPBOOK MENU', {
+      .text(366, 304, 'MENU', {
         fontFamily: 'Courier New, monospace',
-        fontSize: '12px',
+        fontSize: '11px',
         fontStyle: 'bold',
         color: '#1a1a2e',
         backgroundColor: '#f4d58d',
@@ -158,13 +183,30 @@ export class PhotoRevealScene extends Phaser.Scene {
       this.scene.start('ScrapbookMenuScene');
     });
 
+    const replayBtn = this.add
+      .text(454, 304, 'REPLAY ↻', {
+        fontFamily: 'Courier New, monospace',
+        fontSize: '11px',
+        fontStyle: 'bold',
+        color: '#fff6e5',
+        backgroundColor: '#3b82f6',
+        padding: { x: 10, y: 8 }
+      })
+      .setOrigin(0.5)
+      .setInteractive({ useHandCursor: true });
+
+    replayBtn.on('pointerdown', () => {
+      SoundFX.tap();
+      this.scene.start(chapter.sceneKey);
+    });
+
     const nextIdx = CHAPTERS.findIndex((c) => c.id === chapter.id) + 1;
     if (nextIdx < CHAPTERS.length) {
       const nextCh = CHAPTERS[nextIdx];
       const nextBtn = this.add
-        .text(540, 304, `NEXT: CH.${nextCh.number} >`, {
+        .text(552, 304, `NEXT: CH.${nextCh.number} >`, {
           fontFamily: 'Courier New, monospace',
-          fontSize: '12px',
+          fontSize: '11px',
           fontStyle: 'bold',
           color: '#fff6e5',
           backgroundColor: '#e84a5f',
@@ -179,9 +221,9 @@ export class PhotoRevealScene extends Phaser.Scene {
       });
     } else {
       const boxBtn = this.add
-        .text(540, 304, 'KEEPSAKE BOX ★', {
+        .text(552, 304, 'KEEPSAKES ★', {
           fontFamily: 'Courier New, monospace',
-          fontSize: '12px',
+          fontSize: '11px',
           fontStyle: 'bold',
           color: '#fff6e5',
           backgroundColor: '#ec4899',
