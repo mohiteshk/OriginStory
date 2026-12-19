@@ -44,20 +44,22 @@ export class BootScene extends Phaser.Scene {
     });
 
     // Queue any existing drop-in assets discovered under /public/assets/
-    for (const assetPath of dropinAssets) {
-      const portraitMatch = assetPath.match(/\/assets\/portraits\/([^/]+)\.(png|jpe?g|webp)$/i);
+    const baseUrl = import.meta.env.BASE_URL || '/';
+    for (const rawAssetPath of dropinAssets) {
+      const assetPath = `${baseUrl}${rawAssetPath.replace(/^\//, '')}`;
+      const portraitMatch = rawAssetPath.match(/\/assets\/portraits\/([^/]+)\.(png|jpe?g|webp)$/i);
       if (portraitMatch) {
         this.load.image(portraitMatch[1], assetPath);
         continue;
       }
 
-      const photoMatch = assetPath.match(/\/assets\/photos\/(ch[1-5])\.(png|jpe?g|webp)$/i);
+      const photoMatch = rawAssetPath.match(/\/assets\/photos\/(ch[1-5])\.(png|jpe?g|webp)$/i);
       if (photoMatch) {
         this.load.image(`photo_${photoMatch[1]}`, assetPath);
         continue;
       }
 
-      const spriteMatch = assetPath.match(
+      const spriteMatch = rawAssetPath.match(
         /\/assets\/sprites\/(me_walk|gf_walk|me_walk_shirtless|me_walk_arcade|gf_walk_arcade)\.(png|webp)$/i
       );
       if (spriteMatch) {
@@ -68,7 +70,7 @@ export class BootScene extends Phaser.Scene {
         continue;
       }
 
-      const jumpMatch = assetPath.match(/\/assets\/sprites\/(me_jump)\.(png|webp)$/i);
+      const jumpMatch = rawAssetPath.match(/\/assets\/sprites\/(me_jump)\.(png|webp)$/i);
       if (jumpMatch) {
         this.load.spritesheet(jumpMatch[1], assetPath, {
           frameWidth: JUMP_FRAME_WIDTH,
@@ -77,7 +79,7 @@ export class BootScene extends Phaser.Scene {
         continue;
       }
 
-      const flexMatch = assetPath.match(/\/assets\/sprites\/(me_flex)\.(png|webp)$/i);
+      const flexMatch = rawAssetPath.match(/\/assets\/sprites\/(me_flex)\.(png|webp)$/i);
       if (flexMatch) {
         this.load.spritesheet(flexMatch[1], assetPath, {
           frameWidth: FLEX_FRAME_WIDTH,
@@ -86,13 +88,13 @@ export class BootScene extends Phaser.Scene {
         continue;
       }
 
-      const propMatch = assetPath.match(/\/assets\/props\/([^/]+)\.(png|jpe?g|webp)$/i);
+      const propMatch = rawAssetPath.match(/\/assets\/props\/([^/]+)\.(png|jpe?g|webp)$/i);
       if (propMatch) {
         this.load.image(propMatch[1], assetPath);
         continue;
       }
 
-      const bgMatch = assetPath.match(/\/assets\/bg\/([^/]+)\.(png|jpe?g|webp)$/i);
+      const bgMatch = rawAssetPath.match(/\/assets\/bg\/([^/]+)\.(png|jpe?g|webp)$/i);
       if (bgMatch) {
         this.load.image(bgMatch[1], assetPath);
       }
