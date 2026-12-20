@@ -1,0 +1,445 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<link rel="stylesheet" href="file:///home/mohiteshk/Programs/repos/OriginStory/printables/fonts/fonts.css" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 1806px;
+    height: 2958px;
+    overflow: hidden;
+    background: #14182b;
+    font-family: 'Space Mono', monospace;
+  }
+  .canvas {
+    position: relative;
+    width: 1806px;
+    height: 2958px;
+    overflow: hidden;
+    background: linear-gradient(180deg, #1b2140 0%, #3a2b58 34%, #d1684c 62%, #143d59 80%, #14182b 100%);
+  }
+  /* Diagonal split hero backdrop */
+  .bg-top {
+    position: absolute;
+    inset: 0 0 54% 0;
+    background: url('file:///home/mohiteshk/Programs/repos/OriginStory/printables/assets/clean/bg_shack_table_bg.png') center 20% / cover no-repeat;
+    image-rendering: pixelated;
+    filter: saturate(1.12) contrast(1.04);
+  }
+  .bg-mid-drop {
+    position: absolute;
+    left: -30px; top: 760px; width: 1000px; height: 1060px;
+    background: url('file:///home/mohiteshk/Programs/repos/OriginStory/printables/assets/clean/bg_big_waterfall_drop_bg.png') center / cover no-repeat;
+    image-rendering: pixelated;
+    clip-path: polygon(0 0, 100% 4%, 86% 96%, 0 100%);
+    opacity: 0.96;
+  }
+  .bg-mid-beach {
+    position: absolute;
+    right: -30px; top: 760px; width: 1000px; height: 1060px;
+    background: url('file:///home/mohiteshk/Programs/repos/OriginStory/printables/assets/clean/bg_cliff_bay_vista.png') center / cover no-repeat;
+    image-rendering: pixelated;
+    clip-path: polygon(14% 0, 100% 2%, 100% 100%, 0 96%);
+    opacity: 0.96;
+  }
+  .bg-bottom-arcade {
+    position: absolute;
+    left: 0; right: 0; bottom: 0; height: 1180px;
+    background: url('file:///home/mohiteshk/Programs/repos/OriginStory/printables/assets/clean/bg_arcade_floor_bg.png') center 35% / cover no-repeat;
+    image-rendering: pixelated;
+    filter: saturate(1.15) brightness(0.65);
+  }
+  .scrim-top {
+    position: absolute; left: 0; right: 0; top: 0; height: 920px;
+    background: linear-gradient(180deg, rgba(16,20,40,0.9) 0%, rgba(16,20,40,0.48) 58%, rgba(16,20,40,0) 100%);
+  }
+  .scrim-mid {
+    position: absolute; left: 0; right: 0; top: 1580px; height: 420px;
+    background: linear-gradient(180deg, rgba(16,20,40,0) 0%, rgba(18,22,42,0.85) 50%, rgba(18,22,42,0.45) 100%);
+  }
+  .scrim-bot {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 420px;
+    background: linear-gradient(180deg, rgba(14,18,36,0) 0%, rgba(14,18,36,0.94) 100%);
+  }
+  /* Retro pixel frame borders (kept safely inside 3mm bleed = ~53px) */
+  .outer-frame {
+    position: absolute;
+    inset: 78px;
+    border: 10px solid #f4b41a;
+    box-shadow: inset 0 0 0 8px #151a2e, 0 0 0 8px #151a2e;
+    pointer-events: none;
+    z-index: 30;
+  }
+  .top-banner {
+    position: absolute;
+    top: 78px; left: 78px; right: 78px;
+    height: 132px;
+    background: linear-gradient(180deg, #131b35 0%, #0d1224 100%);
+    border-bottom: 10px solid #f4b41a;
+    display: flex; align-items: center; justify-content: center;
+    gap: 28px;
+    z-index: 32;
+  }
+  .top-banner .txt {
+    font-family: 'Silkscreen', monospace;
+    font-weight: 700;
+    font-size: 62px;
+    letter-spacing: 6px;
+    color: #ffd56b;
+    text-shadow: 5px 5px 0 #7b2d00;
+    white-space: nowrap;
+  }
+  .top-banner .dia {
+    width: 24px; height: 24px;
+    background: #ffd56b;
+    transform: rotate(45deg);
+    border: 3px solid #7b2d00;
+  }
+  /* Logo Block */
+  .logo-wrap {
+    position: absolute;
+    top: 264px; left: 0; right: 0;
+    text-align: center;
+    z-index: 28;
+  }
+  .logo-main {
+    font-family: 'Press Start 2P', monospace;
+    font-size: 146px;
+    line-height: 1.05;
+    color: #ffdd66;
+    text-shadow:
+      0 10px 0 #b85b00,
+      0 18px 0 #4d1900,
+      8px 0 0 #4d1900,
+      -8px 0 0 #4d1900,
+      0 -6px 0 #4d1900,
+      0 26px 40px rgba(0,0,0,0.65);
+    letter-spacing: 4px;
+  }
+  .logo-amp {
+    font-family: 'Press Start 2P', monospace;
+    font-size: 68px;
+    color: #ff6b6b;
+    display: inline-block;
+    margin: 18px 0 12px;
+    text-shadow: 0 7px 0 #5b0f1b, 5px 5px 0 #151a2e;
+  }
+  .logo-sub {
+    font-family: 'Press Start 2P', monospace;
+    font-size: 74px;
+    color: #fff6dc;
+    text-shadow:
+      0 7px 0 #2d4c7c,
+      0 13px 0 #11182c,
+      5px 0 0 #11182c,
+      -5px 0 0 #11182c;
+    letter-spacing: 2px;
+  }
+  .vol-ribbon {
+    display: inline-block;
+    margin-top: 34px;
+    padding: 20px 68px;
+    background: #c81d25;
+    color: #fff5dc;
+    font-family: 'Press Start 2P', monospace;
+    font-size: 42px;
+    letter-spacing: 6px;
+    border: 7px solid #151a2e;
+    box-shadow: 0 10px 0 #151a2e, inset 0 6px 0 #ff5960, inset 0 -6px 0 #7f0c14;
+    position: relative;
+  }
+  /* Diagonal lightning divider */
+  .divider-stripe {
+    position: absolute;
+    left: -60px; right: -60px; top: 1790px; height: 22px;
+    background: #f4b41a;
+    border-top: 6px solid #151a2e;
+    border-bottom: 6px solid #151a2e;
+    transform: rotate(-2.2deg);
+    z-index: 16;
+  }
+  /* Mid action vignette cards */
+  .vignette {
+    position: absolute;
+    background: #fff8e9;
+    padding: 14px 14px 44px;
+    border: 7px solid #151a2e;
+    box-shadow: 12px 14px 0 rgba(10,12,24,0.72);
+    z-index: 18;
+  }
+  .vignette .inner {
+    width: 100%; height: 100%;
+    position: relative;
+    overflow: hidden;
+    border: 4px solid #151a2e;
+  }
+  .vignette .cap {
+    position: absolute;
+    bottom: 8px; left: 0; right: 0;
+    text-align: center;
+    font-family: 'Silkscreen', monospace;
+    font-size: 22px;
+    font-weight: 700;
+    color: #151a2e;
+  }
+  .v-raft {
+    left: 112px; top: 920px; width: 430px; height: 360px;
+    transform: rotate(-6.5deg);
+  }
+  .v-carrom {
+    right: 112px; top: 930px; width: 420px; height: 360px;
+    transform: rotate(6deg);
+  }
+  .v-bus {
+    left: 635px; top: 825px; width: 535px; height: 255px;
+    transform: rotate(1.2deg);
+    z-index: 14;
+    padding: 10px 10px 38px;
+  }
+  /* Hero Portrait Cards */
+  .hero-duo {
+    position: absolute;
+    left: 0; right: 0; top: 1350px;
+    height: 760px;
+    z-index: 22;
+    pointer-events: none;
+  }
+  .portrait-frame {
+    position: absolute;
+    width: 600px; height: 600px;
+    border: 12px solid #f7efe1;
+    outline: 8px solid #151a2e;
+    box-shadow: 0 20px 0 rgba(10,12,24,0.78);
+    overflow: hidden;
+  }
+  .portrait-frame img {
+    width: 100%; height: 100%;
+    object-fit: cover;
+    image-rendering: pixelated;
+  }
+  .pf-gf {
+    left: 155px; top: 36px;
+    background: radial-gradient(circle at 50% 45%, #3dc7be 0%, #165e73 100%);
+    transform: rotate(-4.5deg);
+  }
+  .pf-me {
+    right: 155px; top: 56px;
+    background: radial-gradient(circle at 50% 45%, #ffbd59 0%, #b84a39 100%);
+    transform: rotate(4deg);
+  }
+  .pf-tag {
+    position: absolute;
+    bottom: 0; left: 0; right: 0;
+    padding: 12px 0;
+    background: rgba(21,26,46,0.92);
+    color: #ffe082;
+    font-family: 'Silkscreen', monospace;
+    font-size: 30px;
+    font-weight: 700;
+    text-align: center;
+    letter-spacing: 2px;
+  }
+  /* Floating pixel props */
+  .prop {
+    position: absolute;
+    image-rendering: pixelated;
+    filter: drop-shadow(8px 10px 0 rgba(10,12,24,0.75));
+    z-index: 26;
+  }
+  .pill-strip {
+    position: absolute;
+    left: 124px; right: 124px; bottom: 470px;
+    display: flex;
+    justify-content: space-between;
+    align-items: stretch;
+    gap: 24px;
+    z-index: 25;
+  }
+  .feat-pill {
+    flex: 1;
+    background: rgba(21,26,46,0.94);
+    border: 6px solid #f4b41a;
+    padding: 22px 14px;
+    text-align: center;
+    box-shadow: 0 10px 0 #090c18;
+  }
+  .feat-pill .big {
+    font-family: 'Silkscreen', monospace;
+    font-size: 30px;
+    font-weight: 700;
+    color: #ffe082;
+  }
+  .feat-pill .sm {
+    font-family: 'Space Mono', monospace;
+    font-size: 21px;
+    color: #f7efe1;
+    margin-top: 8px;
+  }
+  /* Bottom sprites + GOK badge */
+  .gok-badge {
+    position: absolute;
+    left: 124px; bottom: 130px;
+    width: 315px;
+    background: #ffffff;
+    border: 8px solid #151a2e;
+    box-shadow: 8px 8px 0 rgba(0,0,0,0.65);
+    z-index: 35;
+    text-align: center;
+  }
+  .gok-badge .top {
+    padding: 18px 10px 12px;
+    font-family: 'Silkscreen', monospace;
+    font-weight: 700;
+    font-size: 54px;
+    line-height: 1;
+    color: #151a2e;
+    border-bottom: 6px solid #151a2e;
+    white-space: nowrap;
+  }
+  .gok-badge .bot {
+    padding: 12px 10px;
+    font-family: 'Space Mono', monospace;
+    font-weight: 700;
+    font-size: 19px;
+    line-height: 1.28;
+    color: #151a2e;
+  }
+  .edition-stamp {
+    position: absolute;
+    right: 124px; bottom: 134px;
+    background: #151a2e;
+    border: 6px solid #ff6b6b;
+    padding: 20px 30px;
+    text-align: right;
+    box-shadow: 8px 8px 0 rgba(0,0,0,0.65);
+    z-index: 35;
+  }
+  .edition-stamp .t1 {
+    font-family: 'Press Start 2P', monospace;
+    font-size: 23px;
+    color: #ff6b6b;
+    white-space: nowrap;
+  }
+  .edition-stamp .t2 {
+    font-family: 'Silkscreen', monospace;
+    font-size: 23px;
+    color: #f7efe1;
+    margin-top: 10px;
+    white-space: nowrap;
+  }
+  .arcade-lineup {
+    position: absolute;
+    left: 470px; right: 560px; bottom: 120px;
+    display: flex; align-items: flex-end; justify-content: center; gap: 18px;
+    z-index: 32;
+  }
+  .arcade-lineup img {
+    image-rendering: pixelated;
+    filter: drop-shadow(5px 6px 0 rgba(0,0,0,0.75));
+  }
+</style>
+</head>
+<body>
+<div class="canvas">
+  <div class="bg-top"></div>
+  <div class="bg-mid-drop"></div>
+  <div class="bg-mid-beach"></div>
+  <div class="bg-bottom-arcade"></div>
+  <div class="scrim-top"></div>
+  <div class="scrim-mid"></div>
+  <div class="scrim-bot"></div>
+
+  <div class="top-banner">
+    <span class="dia"></span>
+    <span class="txt">COLLECTOR'S EDITION</span>
+    <span class="dia"></span>
+  </div>
+
+  <div class="logo-wrap">
+    <div class="logo-main">GOKARNA</div>
+    <div class="logo-amp">&amp;</div>
+    <div class="logo-sub">THE FIRST DATE</div>
+    <div><span class="vol-ribbon">★ VOL. 1 ★</span></div>
+  </div>
+
+  <div class="vignette v-bus">
+    <div class="inner" style="background:url('file:///home/mohiteshk/Programs/repos/OriginStory/printables/assets/clean/bg_bus_coast_bg.png') center/cover no-repeat;">
+      <img src="file:///home/mohiteshk/Programs/repos/OriginStory/public/assets/props/gokarna_bus.png" style="position:absolute;bottom:14px;left:50%;transform:translateX(-50%);height:140px;image-rendering:pixelated;filter:drop-shadow(4px 6px 0 rgba(0,0,0,0.45));" />
+    </div>
+    <div class="cap">NH48 &rarr; MARATHAHALLI</div>
+  </div>
+
+  <div class="vignette v-raft">
+    <div class="inner" style="background:url('file:///home/mohiteshk/Programs/repos/OriginStory/printables/assets/clean/bg_waterfall_venue_bg.png') center/cover no-repeat;">
+      <img src="file:///home/mohiteshk/Programs/repos/OriginStory/public/assets/props/raft_drop.png" style="position:absolute;left:50%;top:55%;transform:translate(-50%,-50%) rotate(-8deg);width:230px;image-rendering:pixelated;filter:drop-shadow(5px 8px 0 rgba(0,0,0,0.5));" />
+    </div>
+    <div class="cap">CH. 1: RAPIDS</div>
+  </div>
+
+  <div class="vignette v-carrom">
+    <div class="inner" style="background:url('file:///home/mohiteshk/Programs/repos/OriginStory/public/assets/bg/carrom_board.png') center/cover no-repeat;">
+      <img src="file:///home/mohiteshk/Programs/repos/OriginStory/public/assets/props/striker.png" style="position:absolute;left:55px;bottom:48px;width:96px;image-rendering:pixelated;" />
+      <img src="file:///home/mohiteshk/Programs/repos/OriginStory/public/assets/props/coin_queen.png" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:74px;image-rendering:pixelated;" />
+      <img src="file:///home/mohiteshk/Programs/repos/OriginStory/public/assets/props/beer_mug.png" style="position:absolute;right:20px;bottom:18px;width:104px;image-rendering:pixelated;" />
+    </div>
+    <div class="cap">CH. 2: NO MERCY</div>
+  </div>
+
+  <div class="divider-stripe"></div>
+
+  <div class="hero-duo">
+    <div class="portrait-frame pf-gf">
+      <img src="file:///home/mohiteshk/Programs/repos/OriginStory/public/assets/portraits/gf_arcade_excited.png" />
+      <div class="pf-tag">THE CARROM SHARK</div>
+    </div>
+    <div class="portrait-frame pf-me">
+      <img src="file:///home/mohiteshk/Programs/repos/OriginStory/public/assets/portraits/me_beach_flex.png" />
+      <div class="pf-tag">THE WATER-TYPE</div>
+    </div>
+  </div>
+
+  <!-- Scattered iconic game props -->
+  <img class="prop" src="file:///home/mohiteshk/Programs/repos/OriginStory/public/assets/props/beer_mug.png" style="left:86px;top:1980px;width:130px;transform:rotate(-12deg);" />
+  <img class="prop" src="file:///home/mohiteshk/Programs/repos/OriginStory/public/assets/props/beer_mug.png" style="right:86px;top:1975px;width:126px;transform:rotate(14deg) scaleX(-1);" />
+  <img class="prop" src="file:///home/mohiteshk/Programs/repos/OriginStory/public/assets/props/striker.png" style="left:790px;top:2035px;width:124px;" />
+  <img class="prop" src="file:///home/mohiteshk/Programs/repos/OriginStory/public/assets/props/coin_queen.png" style="left:918px;top:2075px;width:82px;" />
+  <img class="prop" src="file:///home/mohiteshk/Programs/repos/OriginStory/public/assets/props/arcade_monster_gold.png" style="left:140px;top:2165px;width:120px;transform:rotate(-10deg);" />
+  <img class="prop" src="file:///home/mohiteshk/Programs/repos/OriginStory/public/assets/props/arcade_monster.png" style="right:136px;top:2155px;width:126px;transform:rotate(9deg);" />
+
+  <div class="pill-strip">
+    <div class="feat-pill">
+      <div class="big">5 CHAPTERS</div>
+      <div class="sm">Raft &bull; Carrom &bull; Arcade</div>
+    </div>
+    <div class="feat-pill">
+      <div class="big">2-BOTTLE</div>
+      <div class="sm">Shower Survival Mode</div>
+    </div>
+    <div class="feat-pill">
+      <div class="big">ALT ENDING</div>
+      <div class="sm">Every Mistake Counts</div>
+    </div>
+  </div>
+
+  <div class="gok-badge">
+    <div class="top">G-O-K</div>
+    <div class="bot">MILD PERIL & ZERO DRY TOWELS</div>
+  </div>
+
+  <div class="arcade-lineup">
+    <img src="file:///home/mohiteshk/Programs/repos/OriginStory/printables/assets/sprites/gf_walk_idle.png" style="height:175px;" />
+    <img src="file:///home/mohiteshk/Programs/repos/OriginStory/printables/assets/sprites/me_walk_shirtless_idle.png" style="height:175px;" />
+    <img src="file:///home/mohiteshk/Programs/repos/OriginStory/printables/assets/sprites/gf_walk_arcade_idle.png" style="height:175px;" />
+    <img src="file:///home/mohiteshk/Programs/repos/OriginStory/printables/assets/sprites/me_walk_arcade_idle.png" style="height:175px;" />
+  </div>
+
+  <div class="edition-stamp">
+    <div class="t1">REMIX COVER #2</div>
+    <div class="t2">PIXEL SCRAPBOOK EDITION</div>
+  </div>
+
+  <div class="outer-frame"></div>
+</div>
+</body>
+</html>

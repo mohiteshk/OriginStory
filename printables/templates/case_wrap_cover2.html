@@ -1,0 +1,852 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<link rel="stylesheet" href="file:///home/mohiteshk/Programs/repos/OriginStory/printables/fonts/fonts.css" />
+<style>
+  @page {
+    size: 214mm 167mm;
+    margin: 0;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: #14182b;
+    color: #f7efe1;
+    font-family: 'Space Mono', monospace;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .sheet {
+    position: relative;
+    width: 214mm;
+    height: 167mm;
+    overflow: hidden;
+    page-break-after: always;
+    background: #14182b;
+  }
+  .sheet:last-child { page-break-after: auto; }
+
+  .art-boost {
+    filter: brightness(1.07) contrast(1.03);
+  }
+
+  /* ==================== PAGE 1: OUTER WRAP ==================== */
+  /* BACK PANEL spans x=0 .. BLEED+BACK_W (includes left, top, bottom bleed) */
+  .outer-back {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 101.5mm;
+    height: 167mm;
+    background: linear-gradient(175deg, #1b2240 0%, #171c33 52%, #111526 100%);
+    overflow: hidden;
+  }
+  .back-bg-tint {
+    position: absolute;
+    inset: 0;
+    background: url('file:///home/mohiteshk/Programs/repos/OriginStory/printables/assets/clean/bg_beach_trek_bg.png') center/cover no-repeat;
+    opacity: 0.14;
+    image-rendering: pixelated;
+  }
+  .back-inner {
+    position: absolute;
+    left: 7.2mm;
+    right: 4.2mm;
+    top: 7mm;
+    bottom: 6.6mm;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  /* Header banner */
+  .back-head {
+    border-bottom: 0.65mm solid #f4b41a;
+    padding-bottom: 2.2mm;
+  }
+  .back-kicker {
+    display: inline-block;
+    background: #c81d25;
+    color: #fff6e0;
+    font-family: 'Silkscreen', monospace;
+    font-size: 5.5pt;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    padding: 0.55mm 1.8mm;
+    border: 0.35mm solid #0a0d1a;
+    margin-bottom: 1.2mm;
+  }
+  .back-tagline {
+    font-family: 'Press Start 2P', monospace;
+    font-size: 7.4pt;
+    line-height: 1.38;
+    color: #ffe082;
+    text-shadow: 0.35mm 0.35mm 0 #5b2100;
+    margin-bottom: 1.4mm;
+  }
+  .back-blurb {
+    font-family: 'Space Mono', monospace;
+    font-size: 5.8pt;
+    line-height: 1.36;
+    color: #efe5d1;
+  }
+
+  /* 4 mini screenshots */
+  .shots-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 2.2mm;
+    margin-top: 1mm;
+  }
+  .shot {
+    position: relative;
+    height: 24.5mm;
+    border: 0.55mm solid #f4b41a;
+    box-shadow: 0.65mm 0.65mm 0 #090c18;
+    overflow: hidden;
+    background: #0d1020;
+  }
+  .shot .bg-img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    image-rendering: pixelated;
+  }
+  .shot .shot-label {
+    position: absolute;
+    left: 0; right: 0; bottom: 0;
+    background: rgba(15, 20, 38, 0.88);
+    color: #ffe082;
+    font-family: 'Silkscreen', monospace;
+    font-size: 4.5pt;
+    padding: 0.55mm 1.2mm;
+    letter-spacing: 0.2px;
+    border-top: 0.25mm solid #f4b41a;
+  }
+  .shot .sprite-overlay {
+    position: absolute;
+    image-rendering: pixelated;
+    filter: drop-shadow(0.3mm 0.45mm 0 rgba(0,0,0,0.65));
+  }
+
+  /* Reviews */
+  .reviews-box {
+    background: rgba(12, 16, 32, 0.82);
+    border: 0.45mm solid #3c486e;
+    border-left: 1.2mm solid #ff6b6b;
+    padding: 1.8mm 2.2mm;
+  }
+  .reviews-title {
+    font-family: 'Silkscreen', monospace;
+    font-size: 4.8pt;
+    font-weight: 700;
+    color: #ff8e8e;
+    letter-spacing: 0.5px;
+    margin-bottom: 1.1mm;
+  }
+  .rev {
+    font-size: 5.15pt;
+    line-height: 1.28;
+    color: #f7efe1;
+    margin-bottom: 1.05mm;
+  }
+  .rev:last-child { margin-bottom: 0; }
+  .rev .stars { color: #f4b41a; font-weight: 700; }
+  .rev .src { color: #9fc2d8; font-style: italic; }
+
+  /* Parody Specs pills */
+  .specs-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1.2mm 2mm;
+  }
+  .spec-item {
+    display: flex;
+    align-items: center;
+    gap: 1.2mm;
+    background: rgba(255,255,255,0.06);
+    border: 0.3mm solid rgba(244,180,26,0.45);
+    padding: 0.85mm 1.3mm;
+    font-size: 4.85pt;
+    font-weight: 700;
+    color: #f7efe1;
+  }
+  .spec-dot {
+    width: 2.3mm; height: 2.3mm;
+    background: #20b2aa;
+    border: 0.25mm solid #090c18;
+    flex-shrink: 0;
+  }
+
+  /* Bottom Bar: Rating | QR | Barcode */
+  .back-bottom {
+    display: flex;
+    align-items: stretch;
+    gap: 2.1mm;
+    padding-top: 1.4mm;
+    border-top: 0.45mm solid rgba(244,180,26,0.65);
+  }
+  .rating-card {
+    flex: 1.38;
+    background: #ffffff;
+    color: #151a2e;
+    border: 0.5mm solid #151a2e;
+    display: flex;
+    overflow: hidden;
+  }
+  .rating-left {
+    width: 14.5mm;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    border-right: 0.45mm solid #151a2e;
+    background: #f5f5f5;
+    padding: 0.6mm;
+    flex-shrink: 0;
+  }
+  .rating-left .code {
+    font-family: 'Silkscreen', monospace;
+    font-weight: 700;
+    font-size: 6.2pt;
+    line-height: 1;
+    color: #151a2e;
+    white-space: nowrap;
+  }
+  .rating-left .mini {
+    font-size: 3.1pt;
+    font-weight: 700;
+    text-align: center;
+    margin-top: 0.6mm;
+    line-height: 1.1;
+  }
+  .rating-right {
+    padding: 0.9mm 1.2mm;
+    font-size: 3.7pt;
+    line-height: 1.28;
+    color: #151a2e;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+  .rating-right strong {
+    font-family: 'Silkscreen', monospace;
+    font-size: 3.9pt;
+    display: block;
+    margin-bottom: 0.4mm;
+  }
+  .qr-card {
+    width: 21mm;
+    background: #ffffff;
+    border: 0.5mm solid #151a2e;
+    padding: 0.9mm;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .qr-card .qr-box {
+    width: 16.5mm;
+    height: 16.5mm;
+  }
+  .qr-card .qr-box svg {
+    width: 100%; height: 100%; display: block;
+  }
+  .qr-card .qr-cap {
+    font-family: 'Silkscreen', monospace;
+    font-size: 3.2pt;
+    color: #151a2e;
+    text-align: center;
+    margin-top: 0.45mm;
+    line-height: 1.15;
+    font-weight: 700;
+  }
+  .barcode-card {
+    width: 25.5mm;
+    background: #ffffff;
+    border: 0.5mm solid #151a2e;
+    padding: 1.1mm 1.2mm 0.8mm;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    flex-shrink: 0;
+  }
+  .barcode-card .bc-svg {
+    height: 11.5mm;
+    width: 100%;
+  }
+  .barcode-card .bc-txt {
+    font-family: 'Space Mono', monospace;
+    font-size: 3.55pt;
+    font-weight: 700;
+    color: #151a2e;
+    text-align: center;
+    letter-spacing: 0.15px;
+  }
+  .barcode-card .bc-ser {
+    font-family: 'Silkscreen', monospace;
+    font-size: 3.3pt;
+    color: #c81d25;
+    text-align: center;
+    border-top: 0.25mm solid #ccc;
+    padding-top: 0.4mm;
+  }
+  .legal-line {
+    font-size: 3.15pt;
+    color: #9ba5c4;
+    text-align: center;
+    margin-top: 0.9mm;
+    letter-spacing: 0.05px;
+    white-space: nowrap;
+  }
+
+  /* SPINE PANEL */
+  .outer-spine {
+    position: absolute;
+    left: 101.5mm;
+    top: 0;
+    width: 10.5mm;
+    height: 167mm;
+    background: #c81d25;
+    border-left: 0.25mm solid #8c0c14;
+    border-right: 0.25mm solid #8c0c14;
+    overflow: hidden;
+  }
+  .spine-inner {
+    position: absolute;
+    top: 3mm;
+    bottom: 3mm;
+    left: 0; right: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4.5mm 0 5mm;
+  }
+  .spine-top-block {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1.5mm;
+  }
+  .spine-badge {
+    background: #151a2e;
+    color: #ffe082;
+    font-family: 'Silkscreen', monospace;
+    font-size: 3.6pt;
+    font-weight: 700;
+    padding: 0.8mm 0.4mm;
+    border: 0.3mm solid #ffe082;
+    text-align: center;
+    width: 8.4mm;
+    white-space: nowrap;
+    letter-spacing: -0.1px;
+  }
+  .spine-mini-bar {
+    width: 6.5mm;
+    height: 0.55mm;
+    background: rgba(255,224,130,0.65);
+  }
+  .spine-title-wrap {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+  }
+  .spine-title {
+    writing-mode: vertical-rl;
+    text-orientation: mixed;
+    font-family: 'Silkscreen', monospace;
+    font-weight: 700;
+    font-size: 7.1pt;
+    letter-spacing: 1.1px;
+    color: #fff8ea;
+    text-shadow: 0.3mm 0.3mm 0 #66070d;
+    white-space: nowrap;
+  }
+  .spine-bottom {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1.3mm;
+  }
+  .spine-emblem {
+    width: 7.4mm;
+    height: 7.4mm;
+    background: #151a2e;
+    border: 0.35mm solid #ffe082;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.6mm;
+  }
+  .spine-emblem img {
+    width: 100%; height: 100%;
+    object-fit: contain;
+    image-rendering: pixelated;
+  }
+  .spine-code {
+    font-family: 'Space Mono', monospace;
+    font-size: 3.4pt;
+    font-weight: 700;
+    color: #ffe082;
+    letter-spacing: 0.2px;
+  }
+
+  /* FRONT PANEL spans x=BLEED+BACK_W+SPINE_W .. TOTAL_W (includes top, bottom, right bleed) */
+  .outer-front {
+    position: absolute;
+    left: 112mm;
+    top: 0;
+    width: 102mm;
+    height: 167mm;
+    overflow: hidden;
+    background: #10162c;
+  }
+  .outer-front img.cover-blur-bg {
+    position: absolute;
+    inset: -6mm;
+    width: calc(100% + 12mm);
+    height: calc(100% + 12mm);
+    object-fit: cover;
+    filter: blur(10px) brightness(0.42) saturate(1.1);
+  }
+  .outer-front img.cover-full {
+    position: relative;
+    z-index: 2;
+    width: 100%;
+    height: 100%;
+    padding: 3mm 3.3mm 3mm 0.3mm;
+    object-fit: contain;
+    object-position: center;
+    image-rendering: auto;
+    filter: drop-shadow(0 0 6mm rgba(10,12,24,0.85));
+  }
+  .outer-front .cover-exact {
+    position: relative;
+    z-index: 2;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center;
+  }
+
+  /* ==================== PAGE 2: INSIDE REVERSE ART ==================== */
+  /* Duplex short-edge flip: LEFT = FRONT-inside (clips & NFC card, 99.0mm), MIDDLE = SPINE (10.5mm), RIGHT = BACK-inside (cart bay, 98.5mm) */
+  .in-left {
+    position: absolute;
+    left: 0; top: 0;
+    width: 102mm;
+    height: 167mm;
+    overflow: hidden;
+    background: #191d32;
+  }
+  .in-spine {
+    position: absolute;
+    left: 102mm;
+    top: 0;
+    width: 10.5mm;
+    height: 167mm;
+    background: #151a2e;
+    border-left: 0.25mm dashed rgba(255,224,130,0.28);
+    border-right: 0.25mm dashed rgba(255,224,130,0.28);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .in-spine-txt {
+    writing-mode: vertical-rl;
+    font-family: 'Silkscreen', monospace;
+    font-size: 4.5pt;
+    letter-spacing: 2px;
+    color: rgba(255,224,130,0.45);
+  }
+  .in-right {
+    position: absolute;
+    left: 112.5mm;
+    top: 0;
+    width: 101.5mm;
+    height: 167mm;
+    overflow: hidden;
+    background: #191d32;
+  }
+  .in-bg-shack {
+    position: absolute; inset: 0;
+    background: url('file:///home/mohiteshk/Programs/repos/OriginStory/printables/assets/clean/bg_shack_table_bg.png') center/cover no-repeat;
+    opacity: 0.26;
+    image-rendering: pixelated;
+  }
+  .in-bg-night {
+    position: absolute; inset: 0;
+    background: url('file:///home/mohiteshk/Programs/repos/OriginStory/printables/assets/clean/bg_big_waterfall_drop_bg.png') center/cover no-repeat;
+    opacity: 0.22;
+    image-rendering: pixelated;
+  }
+  .in-tint {
+    position: absolute; inset: 0;
+    background: radial-gradient(circle at center, rgba(21,26,46,0.42) 0%, rgba(16,20,38,0.82) 100%);
+  }
+  .in-left-safe {
+    position: absolute;
+    left: 9mm;
+    right: 6mm;
+    top: 11mm;
+    bottom: 11mm;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .in-heading {
+    font-family: 'Press Start 2P', monospace;
+    font-size: 7pt;
+    color: #ffe082;
+    letter-spacing: 0.5px;
+    text-align: center;
+    text-shadow: 0.3mm 0.3mm 0 #090c18;
+  }
+  .in-steps {
+    width: 100%;
+    background: rgba(15, 20, 38, 0.78);
+    border: 0.45mm solid rgba(244,180,26,0.55);
+    padding: 3mm 3.5mm;
+    font-size: 5.8pt;
+    line-height: 1.55;
+    color: #f7efe1;
+  }
+  .in-steps .snum {
+    color: #ffe082;
+    font-family: 'Silkscreen', monospace;
+    font-weight: 700;
+  }
+  /* Dashed exact NFC card resting outline: 85.6 x 54 mm */
+  .nfc-slot-guide {
+    width: 85.6mm;
+    height: 54mm;
+    border: 0.55mm dashed rgba(255,224,130,0.68);
+    border-radius: 3.18mm;
+    background: rgba(255,255,255,0.04);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2mm;
+    text-align: center;
+  }
+  .nfc-slot-guide .lbl {
+    font-family: 'Silkscreen', monospace;
+    font-size: 6pt;
+    color: #ffe082;
+    letter-spacing: 0.4px;
+  }
+  .nfc-slot-guide .sub {
+    font-size: 4.8pt;
+    color: #cfd8eb;
+  }
+  .in-left-foot {
+    font-size: 4.8pt;
+    color: rgba(247,239,225,0.72);
+    text-align: center;
+    line-height: 1.35;
+  }
+
+  /* Right panel easter egg (cartridge bay side) */
+  .in-right-safe {
+    position: absolute;
+    left: 6mm;
+    right: 9mm;
+    top: 11mm;
+    bottom: 11mm;
+    border: 0.8mm double rgba(244,180,26,0.58);
+    padding: 4.5mm 4mm;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    text-align: center;
+    background: rgba(15, 20, 38, 0.45);
+  }
+  .egg-badge {
+    background: #c81d25;
+    color: #fff6dc;
+    font-family: 'Silkscreen', monospace;
+    font-size: 5pt;
+    padding: 1mm 2.6mm;
+    border: 0.4mm solid #ffe082;
+    letter-spacing: 0.6px;
+  }
+  .egg-title {
+    font-family: 'Press Start 2P', monospace;
+    font-size: 10pt;
+    line-height: 1.45;
+    color: #ffe082;
+    text-shadow: 0.45mm 0.45mm 0 #661900;
+  }
+  .egg-charm {
+    font-family: 'Silkscreen', monospace;
+    font-size: 8.5pt;
+    font-weight: 700;
+    color: #49e6c7;
+    background: rgba(15,20,38,0.85);
+    border: 0.4mm solid #49e6c7;
+    padding: 1.3mm 3.5mm;
+  }
+  .egg-duo {
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 5mm;
+    padding: 2mm 0;
+  }
+  .egg-duo img {
+    height: 22mm;
+    image-rendering: pixelated;
+    filter: drop-shadow(0.6mm 0.8mm 0 rgba(0,0,0,0.65));
+  }
+  .egg-quote {
+    background: rgba(12, 16, 30, 0.82);
+    border-left: 1mm solid #ff6b6b;
+    padding: 2.2mm 2.8mm;
+    font-size: 5.5pt;
+    line-height: 1.4;
+    color: #f7efe1;
+    font-style: italic;
+    width: 100%;
+  }
+  .egg-quote .who {
+    display: block;
+    margin-top: 1mm;
+    font-style: normal;
+    font-family: 'Silkscreen', monospace;
+    font-size: 4.5pt;
+    color: #ffe082;
+  }
+  .cart-box-outline {
+    width: 31mm;
+    height: 36mm;
+    border: 0.4mm dashed rgba(255,255,255,0.28);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 4.1pt;
+    color: rgba(255,255,255,0.45);
+    font-family: 'Silkscreen', monospace;
+    text-align: center;
+    padding: 1.5mm;
+  }
+  .egg-collage-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3mm;
+    opacity: 0.9;
+  }
+  .egg-collage-row img {
+    height: 9mm;
+    image-rendering: pixelated;
+  }
+</style>
+</head>
+<body>
+
+<!-- ==================== PAGE 1: OUTER WRAP ==================== -->
+<div class="sheet">
+  <div class="outer-back art-boost">
+    <div class="back-bg-tint"></div>
+    <div class="back-inner">
+
+      <div class="back-head">
+        <span class="back-kicker">GOKARNA &bull; BANGALORE &bull; 100% REAL EVENTS</span>
+        <div class="back-tagline">ONE RIVER. ZERO DRY TOWELS.<br/>EXACTLY ONE GOOD DECISION.</div>
+        <div class="back-blurb">
+          Experience the gloriously chaotic origin story—from betraying a passenger on the Kali River rapids to getting utterly humbled at Carrom after three beers. Survive a 2-bottle beach shower, outsmart your own brain one bus stop early, and win the finest plastic blaster in the mall!
+        </div>
+      </div>
+
+      <div class="shots-grid">
+        <div class="shot">
+          <img class="bg-img" src="file:///home/mohiteshk/Programs/repos/OriginStory/printables/assets/clean/bg_big_waterfall_drop_bg.png" />
+          <img class="sprite-overlay" src="file:///home/mohiteshk/Programs/repos/OriginStory/public/assets/props/raft_drop.png" style="width:17mm;left:50%;top:46%;transform:translate(-50%,-50%) rotate(-9deg);" />
+          <div class="shot-label">CH.1 &bull; &ldquo;SIT IN FRONT &amp; CHILL!&rdquo;</div>
+        </div>
+        <div class="shot">
+          <img class="bg-img" src="file:///home/mohiteshk/Programs/repos/OriginStory/public/assets/bg/carrom_board.png" style="object-position:center 55%;" />
+          <img class="sprite-overlay" src="file:///home/mohiteshk/Programs/repos/OriginStory/public/assets/props/striker.png" style="width:6.5mm;left:7mm;bottom:6mm;" />
+          <img class="sprite-overlay" src="file:///home/mohiteshk/Programs/repos/OriginStory/public/assets/props/coin_queen.png" style="width:5.5mm;left:50%;top:44%;transform:translate(-50%,-50%);" />
+          <img class="sprite-overlay" src="file:///home/mohiteshk/Programs/repos/OriginStory/public/assets/props/beer_mug.png" style="width:6.8mm;right:3mm;bottom:5.5mm;" />
+          <div class="shot-label">CH.2 &bull; CARROM SHARK ENGINE</div>
+        </div>
+        <div class="shot">
+          <img class="bg-img" src="file:///home/mohiteshk/Programs/repos/OriginStory/printables/assets/clean/bg_shack_table_bg.png" />
+          <img class="sprite-overlay" src="file:///home/mohiteshk/Programs/repos/OriginStory/printables/assets/sprites/me_flex_2.png" style="height:13mm;left:6mm;bottom:5mm;" />
+          <img class="sprite-overlay" src="file:///home/mohiteshk/Programs/repos/OriginStory/printables/assets/sprites/gf_walk_idle.png" style="height:12.5mm;right:7mm;bottom:5mm;" />
+          <div class="shot-label">CH.3 &bull; PEAK FITNESS VS. NO GLASSES</div>
+        </div>
+        <div class="shot">
+          <img class="bg-img" src="file:///home/mohiteshk/Programs/repos/OriginStory/printables/assets/clean/bg_arcade_floor_bg.png" />
+          <img class="sprite-overlay" src="file:///home/mohiteshk/Programs/repos/OriginStory/printables/assets/sprites/me_walk_arcade_idle.png" style="height:12.5mm;left:9mm;bottom:5mm;" />
+          <img class="sprite-overlay" src="file:///home/mohiteshk/Programs/repos/OriginStory/printables/assets/sprites/gf_walk_arcade_idle.png" style="height:12.5mm;left:18mm;bottom:5mm;" />
+          <img class="sprite-overlay" src="file:///home/mohiteshk/Programs/repos/OriginStory/public/assets/props/arcade_monster_gold.png" style="width:7.2mm;right:4mm;top:2.5mm;" />
+          <div class="shot-label">CH.5 &bull; ARCADE TICKET HUSTLE</div>
+        </div>
+      </div>
+
+      <div class="reviews-box">
+        <div class="reviews-title">&#9733; CRITICAL REVIEWS &amp; UNVERIFIED QUOTES &#9733;</div>
+        <div class="rev"><span class="stars">10/10</span> &mdash; &ldquo;I literally told him not to steer into the waterfall.&rdquo; <span class="src">&mdash; Her</span></div>
+        <div class="rev"><span class="stars">9/10</span> &mdash; &ldquo;Is that a wave or a very blurry coconut tree?&rdquo; <span class="src">&mdash; Her Eyes Without Glasses</span></div>
+        <div class="rev"><span class="stars">5/5</span> &mdash; &ldquo;Best two drinking bottles I&rsquo;ve ever showered with.&rdquo; <span class="src">&mdash; Gokarna Beach Shack Monthly</span></div>
+      </div>
+
+      <div class="specs-grid">
+        <div class="spec-item"><span class="spec-dot"></span>1&ndash;2 Players (2P Carrom)</div>
+        <div class="spec-item"><span class="spec-dot" style="background:#f4b41a;"></span>Handheld Android PWA</div>
+        <div class="spec-item"><span class="spec-dot" style="background:#ff6b6b;"></span>Zero Dry Towels Mode</div>
+        <div class="spec-item"><span class="spec-dot" style="background:#8b5cf6;"></span>Beer Drift Engine v1.0</div>
+      </div>
+
+      <div>
+        <div class="back-bottom">
+          <div class="rating-card">
+            <div class="rating-left">
+              <div class="code">G-O-K</div>
+              <div class="mini">RATED<br/>COZY</div>
+            </div>
+            <div class="rating-right">
+              <strong>MILD PERIL & ZERO DRY TOWELS</strong>
+              Unsolicited Cliff Jumping &bull; Extreme Carrom Humiliation &bull; Beer-Induced Aim Drift &bull; Blurry Shirtless Flexing &bull; Premature Bus Exits
+            </div>
+          </div>
+
+          <div class="qr-card">
+            <div class="qr-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 31 31" shape-rendering="crispEdges"><path fill="#ffffff" d="M0 0h31v31H0z"/><path stroke="#151a2e" d="M1 1.5h7m3 0h2m1 0h1m2 0h1m2 0h2m1 0h7M1 2.5h1m5 0h1m3 0h1m2 0h3m6 0h1m5 0h1M1 3.5h1m1 0h3m1 0h1m1 0h3m1 0h1m1 0h3m5 0h1m1 0h3m1 0h1M1 4.5h1m1 0h3m1 0h1m1 0h1m2 0h1m1 0h5m1 0h1m2 0h1m1 0h3m1 0h1M1 5.5h1m1 0h3m1 0h1m1 0h2m2 0h1m1 0h1m1 0h1m1 0h3m1 0h1m1 0h3m1 0h1M1 6.5h1m5 0h1m1 0h1m1 0h1m2 0h1m1 0h4m3 0h1m5 0h1M1 7.5h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7M9 8.5h2m1 0h2m5 0h1m1 0h1M1 9.5h1m1 0h5m3 0h1m2 0h6m1 0h1m1 0h5M3 10.5h3m2 0h3m1 0h10m1 0h3m3 0h1M3 11.5h1m2 0h2m1 0h3m4 0h1m1 0h1m2 0h1m2 0h2M2 12.5h1m2 0h1m2 0h4m3 0h1m1 0h1m1 0h1m2 0h1m3 0h1m1 0h1M1 13.5h1m3 0h1m1 0h3m3 0h2m3 0h1m1 0h1m5 0h2M2 14.5h4m3 0h3m1 0h2m2 0h9m3 0h1M1 15.5h1m3 0h3m5 0h5m1 0h1m1 0h1m3 0h3M1 16.5h4m3 0h1m2 0h1m1 0h1m1 0h2m3 0h2m6 0h1M2 17.5h1m1 0h1m2 0h1m2 0h1m2 0h1m4 0h1m7 0h2M1 18.5h1m1 0h2m1 0h1m1 0h3m1 0h3m2 0h5m1 0h3m1 0h1m1 0h1M1 19.5h1m1 0h1m1 0h4m1 0h1m3 0h5m3 0h1m1 0h1m2 0h1M1 20.5h1m1 0h4m1 0h2m1 0h1m1 0h2m2 0h1m2 0h2m1 0h2m3 0h1M1 21.5h1m3 0h4m1 0h3m2 0h2m1 0h8m1 0h3M9 22.5h4m4 0h3m1 0h1m3 0h5M1 23.5h7m2 0h2m1 0h1m2 0h3m1 0h2m1 0h1m1 0h3M1 24.5h1m5 0h1m1 0h1m5 0h2m4 0h1m3 0h1m2 0h1M1 25.5h1m1 0h3m1 0h1m1 0h3m1 0h1m7 0h5m1 0h3M1 26.5h1m1 0h3m1 0h1m1 0h3m1 0h3m1 0h5m4 0h4M1 27.5h1m1 0h3m1 0h1m1 0h2m1 0h1m1 0h3m1 0h1m2 0h8M1 28.5h1m5 0h1m4 0h2m7 0h6m1 0h1M1 29.5h7m1 0h3m3 0h4m1 0h1m1 0h1m1 0h1m2 0h1"/></svg>
+</div>
+            <div class="qr-cap">TAP NFC CARD<br/>OR SCAN</div>
+          </div>
+
+          <div class="barcode-card">
+            <div class="bc-svg"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 285.6 32" preserveAspectRatio="none" style="width:100%;height:100%;display:block;background:#ffffff;"><rect x="6.0" y="0" width="1" height="32" fill="#151a2e"/><rect x="9.4" y="0" width="1" height="32" fill="#151a2e"/><rect x="11.4" y="0" width="2.4" height="32" fill="#151a2e"/><rect x="14.8" y="0" width="2.4" height="32" fill="#151a2e"/><rect x="18.2" y="0" width="1" height="32" fill="#151a2e"/><rect x="20.4" y="0" width="1" height="32" fill="#151a2e"/><rect x="22.4" y="0" width="1" height="32" fill="#151a2e"/><rect x="24.4" y="0" width="1" height="32" fill="#151a2e"/><rect x="27.8" y="0" width="2.4" height="32" fill="#151a2e"/><rect x="31.2" y="0" width="2.4" height="32" fill="#151a2e"/><rect x="34.8" y="0" width="2.4" height="32" fill="#151a2e"/><rect x="38.2" y="0" width="1" height="32" fill="#151a2e"/><rect x="40.2" y="0" width="2.4" height="32" fill="#151a2e"/><rect x="43.6" y="0" width="1" height="32" fill="#151a2e"/><rect x="47.0" y="0" width="1" height="32" fill="#151a2e"/><rect x="49.2" y="0" width="2.4" height="32" fill="#151a2e"/><rect x="52.6" y="0" width="1" height="32" fill="#151a2e"/><rect x="54.6" y="0" width="1" height="32" fill="#151a2e"/><rect x="56.6" y="0" width="1" height="32" fill="#151a2e"/><rect x="60.0" y="0" width="2.4" height="32" fill="#151a2e"/><rect x="63.6" y="0" width="2.4" height="32" fill="#151a2e"/><rect x="67.0" y="0" width="1" height="32" fill="#151a2e"/><rect x="69.0" y="0" width="1" height="32" fill="#151a2e"/><rect x="72.4" y="0" width="1" height="32" fill="#151a2e"/><rect x="74.4" y="0" width="2.4" height="32" fill="#151a2e"/><rect x="78.0" y="0" width="2.4" height="32" fill="#151a2e"/><rect x="81.4" y="0" width="1" height="32" fill="#151a2e"/><rect x="83.4" y="0" width="1" height="32" fill="#151a2e"/><rect x="85.4" y="0" width="2.4" height="32" fill="#151a2e"/><rect x="90.2" y="0" width="1" height="32" fill="#151a2e"/><rect x="92.4" y="0" width="1" height="32" fill="#151a2e"/><rect x="94.4" y="0" width="1" height="32" fill="#151a2e"/><rect x="96.4" y="0" width="2.4" height="32" fill="#151a2e"/><rect x="99.8" y="0" width="1" height="32" fill="#151a2e"/><rect x="103.2" y="0" width="2.4" height="32" fill="#151a2e"/><rect x="106.8" y="0" width="2.4" height="32" fill="#151a2e"/><rect x="110.2" y="0" width="1" height="32" fill="#151a2e"/><rect x="112.2" y="0" width="1" height="32" fill="#151a2e"/><rect x="115.6" y="0" width="1" height="32" fill="#151a2e"/><rect x="117.6" y="0" width="2.4" height="32" fill="#151a2e"/><rect x="121.2" y="0" width="1" height="32" fill="#151a2e"/><rect x="124.6" y="0" width="1" height="32" fill="#151a2e"/><rect x="126.6" y="0" width="1" height="32" fill="#151a2e"/><rect x="128.6" y="0" width="2.4" height="32" fill="#151a2e"/><rect x="132.0" y="0" width="2.4" height="32" fill="#151a2e"/><rect x="135.6" y="0" width="1" height="32" fill="#151a2e"/><rect x="139.0" y="0" width="2.4" height="32" fill="#151a2e"/><rect x="142.4" y="0" width="1" height="32" fill="#151a2e"/><rect x="144.4" y="0" width="1" height="32" fill="#151a2e"/><rect x="146.4" y="0" width="2.4" height="32" fill="#151a2e"/><rect x="150.0" y="0" width="2.4" height="32" fill="#151a2e"/><rect x="153.4" y="0" width="1" height="32" fill="#151a2e"/><rect x="155.4" y="0" width="2.4" height="32" fill="#151a2e"/><rect x="158.8" y="0" width="1" height="32" fill="#151a2e"/><rect x="162.2" y="0" width="1" height="32" fill="#151a2e"/><rect x="164.4" y="0" width="1" height="32" fill="#151a2e"/><rect x="166.4" y="0" width="2.4" height="32" fill="#151a2e"/><rect x="169.8" y="0" width="1" height="32" fill="#151a2e"/><rect x="171.8" y="0" width="1" height="32" fill="#151a2e"/><rect x="175.2" y="0" width="2.4" height="32" fill="#151a2e"/><rect x="178.8" y="0" width="2.4" height="32" fill="#151a2e"/><rect x="182.2" y="0" width="1" height="32" fill="#151a2e"/><rect x="185.6" y="0" width="1" height="32" fill="#151a2e"/><rect x="187.6" y="0" width="1" height="32" fill="#151a2e"/><rect x="189.6" y="0" width="2.4" height="32" fill="#151a2e"/><rect x="193.2" y="0" width="1" height="32" fill="#151a2e"/><rect x="196.6" y="0" width="1" height="32" fill="#151a2e"/><rect x="198.6" y="0" width="1" height="32" fill="#151a2e"/><rect x="200.6" y="0" width="2.4" height="32" fill="#151a2e"/><rect x="204.0" y="0" width="2.4" height="32" fill="#151a2e"/><rect x="207.6" y="0" width="1" height="32" fill="#151a2e"/><rect x="209.6" y="0" width="2.4" height="32" fill="#151a2e"/><rect x="214.4" y="0" width="1" height="32" fill="#151a2e"/><rect x="216.4" y="0" width="1" height="32" fill="#151a2e"/><rect x="218.4" y="0" width="2.4" height="32" fill="#151a2e"/><rect x="222.0" y="0" width="1" height="32" fill="#151a2e"/><rect x="224.0" y="0" width="1" height="32" fill="#151a2e"/><rect x="227.4" y="0" width="2.4" height="32" fill="#151a2e"/><rect x="230.8" y="0" width="2.4" height="32" fill="#151a2e"/><rect x="234.2" y="0" width="1" height="32" fill="#151a2e"/><rect x="236.4" y="0" width="1" height="32" fill="#151a2e"/><rect x="238.4" y="0" width="2.4" height="32" fill="#151a2e"/><rect x="243.2" y="0" width="1" height="32" fill="#151a2e"/><rect x="245.2" y="0" width="1" height="32" fill="#151a2e"/><rect x="247.2" y="0" width="2.4" height="32" fill="#151a2e"/><rect x="250.8" y="0" width="1" height="32" fill="#151a2e"/><rect x="252.8" y="0" width="2.4" height="32" fill="#151a2e"/><rect x="257.6" y="0" width="2.4" height="32" fill="#151a2e"/><rect x="261.0" y="0" width="1" height="32" fill="#151a2e"/><rect x="263.0" y="0" width="1" height="32" fill="#151a2e"/><rect x="265.2" y="0" width="1" height="32" fill="#151a2e"/><rect x="268.6" y="0" width="1" height="32" fill="#151a2e"/><rect x="270.6" y="0" width="2.4" height="32" fill="#151a2e"/><rect x="274.0" y="0" width="2.4" height="32" fill="#151a2e"/><rect x="277.4" y="0" width="1" height="32" fill="#151a2e"/></svg></div>
+            <div class="bc-txt">GOKARNA-VOL1-2026</div>
+            <div class="bc-ser">SG-GOK-001</div>
+          </div>
+        </div>
+        <div class="legal-line">
+          &copy; 2026 OriginStory Scrapbook Labs &bull; System Req: 1 Android Phone + Round Glasses + 0 Swimming Ability &bull; Save Slot 01
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- SPINE -->
+  <div class="outer-spine art-boost">
+    <div class="spine-inner">
+      <div class="spine-top-block">
+        <div class="spine-badge">VOL. 1</div>
+        <div class="spine-mini-bar"></div>
+      </div>
+
+      <div class="spine-title-wrap">
+        <div class="spine-title">GOKARNA &amp; THE FIRST DATE</div>
+      </div>
+
+      <div class="spine-bottom">
+        <div class="spine-emblem">
+          <img src="file:///home/mohiteshk/Programs/repos/OriginStory/public/assets/props/raft_drop.png" alt="raft" />
+        </div>
+        <div class="spine-code">GOK-01</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- FRONT COVER -->
+  <div class="outer-front art-boost">
+    <img class="cover-exact" src="file:///home/mohiteshk/Programs/repos/OriginStory/printables/raw/box_front_2.png" alt="Front Cover" />
+  </div>
+
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 214 167" width="214mm" height="167mm" style="position:absolute;inset:0;width:214mm;height:167mm;pointer-events:none;z-index:999;"><line x1="3" y1="2.4" x2="3" y2="0.19999999999999973" stroke="#222222" stroke-width="0.22"/><line x1="2.4" y1="3" x2="0.19999999999999973" y2="3" stroke="#222222" stroke-width="0.22"/><line x1="211" y1="2.4" x2="211" y2="0.19999999999999973" stroke="#222222" stroke-width="0.22"/><line x1="211.6" y1="3" x2="213.8" y2="3" stroke="#222222" stroke-width="0.22"/><line x1="3" y1="164.6" x2="3" y2="166.8" stroke="#222222" stroke-width="0.22"/><line x1="2.4" y1="164" x2="0.19999999999999973" y2="164" stroke="#222222" stroke-width="0.22"/><line x1="211" y1="164.6" x2="211" y2="166.8" stroke="#222222" stroke-width="0.22"/><line x1="211.6" y1="164" x2="213.8" y2="164" stroke="#222222" stroke-width="0.22"/><line x1="101.5" y1="2.5" x2="101.5" y2="0.3999999999999999" stroke="#222222" stroke-width="0.25" stroke-dasharray="0.9,0.5"/><line x1="101.5" y1="164.5" x2="101.5" y2="166.6" stroke="#222222" stroke-width="0.25" stroke-dasharray="0.9,0.5"/><line x1="112" y1="2.5" x2="112" y2="0.3999999999999999" stroke="#222222" stroke-width="0.25" stroke-dasharray="0.9,0.5"/><line x1="112" y1="164.5" x2="112" y2="166.6" stroke="#222222" stroke-width="0.25" stroke-dasharray="0.9,0.5"/></svg>
+</div>
+
+
+<!-- ==================== PAGE 2: INSIDE REVERSE ART ==================== -->
+<div class="sheet">
+  <!-- LEFT (behind FRONT cover = Switch case clips & NFC card!) -->
+  <div class="in-left art-boost">
+    <div class="in-bg-shack"></div>
+    <div class="in-tint"></div>
+    <div class="in-left-safe">
+      <div class="in-heading">QUICK LAUNCH GUIDE</div>
+
+      <div class="in-steps">
+        <div><span class="snum">1.</span> Unlock your Android phone (landscape ready!).</div>
+        <div><span class="snum">2.</span> Tap the <strong>NFC Game Key Card</strong> to top edge.</div>
+        <div><span class="snum">3.</span> Tap <strong>&ldquo;Add to Home Screen&rdquo;</strong> for offline saves &amp; fullscreen mode.</div>
+      </div>
+
+      <div class="nfc-slot-guide">
+        <div class="lbl">[ NFC GAME KEY CARD ]</div>
+        <div class="sub">85.6 &times; 54 mm &bull; SLIDES UNDER CLIPS HERE</div>
+        <div class="sub" style="color:#ff8e8e;">No NFC? Scan the QR code on the back!</div>
+      </div>
+
+      <div class="in-left-foot">
+        GOKARNA &amp; THE FIRST DATE &bull; SG-GOK-001<br/>
+        Save data persists locally on your device. Gyroscope toggleable in-game.
+      </div>
+    </div>
+  </div>
+
+  <!-- INNER SPINE -->
+  <div class="in-spine">
+    <div class="in-spine-txt">VOL. 1 &bull; ORIGIN STORY</div>
+  </div>
+
+  <!-- RIGHT (behind BACK cover = cartridge bay easter egg!) -->
+  <div class="in-right art-boost">
+    <div class="in-bg-night"></div>
+    <div class="in-tint"></div>
+    <div class="in-right-safe">
+      <span class="egg-badge">&#9733; SECRET ACHIEVEMENT &#9733;</span>
+
+      <div>
+        <div class="egg-title">YOU OPENED<br/>THE CASE!</div>
+        <div style="margin-top:2.5mm;"><span class="egg-charm">+10 CHARM POINTS</span></div>
+      </div>
+
+      <div class="egg-duo">
+        <img src="file:///home/mohiteshk/Programs/repos/OriginStory/printables/assets/sprites/gf_walk_idle.png" />
+        <img src="file:///home/mohiteshk/Programs/repos/OriginStory/printables/assets/sprites/me_walk_shirtless_idle.png" />
+        <img src="file:///home/mohiteshk/Programs/repos/OriginStory/printables/assets/sprites/gf_walk_arcade_idle.png" />
+        <img src="file:///home/mohiteshk/Programs/repos/OriginStory/printables/assets/sprites/me_walk_arcade_idle.png" />
+      </div>
+
+      <div class="cart-box-outline">
+        CARTRIDGE BAY<br/>(Optional Dummy<br/>Cartridge Sticker!)
+      </div>
+
+      <div class="egg-quote">
+        &ldquo;You looked me dead in the eyes and said &lsquo;sit in front and chill&rsquo; before steering into EVERY rapid.&rdquo;
+        <span class="who">&mdash; CHAPTER 3, SUNSET SHACK</span>
+      </div>
+
+      <div class="egg-collage-row">
+        <img src="file:///home/mohiteshk/Programs/repos/OriginStory/public/assets/props/raft_topdown.png" />
+        <img src="file:///home/mohiteshk/Programs/repos/OriginStory/public/assets/props/striker.png" />
+        <img src="file:///home/mohiteshk/Programs/repos/OriginStory/public/assets/props/coin_queen.png" />
+        <img src="file:///home/mohiteshk/Programs/repos/OriginStory/public/assets/props/beer_mug.png" />
+        <img src="file:///home/mohiteshk/Programs/repos/OriginStory/public/assets/props/gokarna_bus.png" />
+      </div>
+    </div>
+  </div>
+
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 214 167" width="214mm" height="167mm" style="position:absolute;inset:0;width:214mm;height:167mm;pointer-events:none;z-index:999;"><line x1="3" y1="2.4" x2="3" y2="0.19999999999999973" stroke="#222222" stroke-width="0.22"/><line x1="2.4" y1="3" x2="0.19999999999999973" y2="3" stroke="#222222" stroke-width="0.22"/><line x1="211" y1="2.4" x2="211" y2="0.19999999999999973" stroke="#222222" stroke-width="0.22"/><line x1="211.6" y1="3" x2="213.8" y2="3" stroke="#222222" stroke-width="0.22"/><line x1="3" y1="164.6" x2="3" y2="166.8" stroke="#222222" stroke-width="0.22"/><line x1="2.4" y1="164" x2="0.19999999999999973" y2="164" stroke="#222222" stroke-width="0.22"/><line x1="211" y1="164.6" x2="211" y2="166.8" stroke="#222222" stroke-width="0.22"/><line x1="211.6" y1="164" x2="213.8" y2="164" stroke="#222222" stroke-width="0.22"/><line x1="102" y1="2.5" x2="102" y2="0.3999999999999999" stroke="#222222" stroke-width="0.25" stroke-dasharray="0.9,0.5"/><line x1="102" y1="164.5" x2="102" y2="166.6" stroke="#222222" stroke-width="0.25" stroke-dasharray="0.9,0.5"/><line x1="112.5" y1="2.5" x2="112.5" y2="0.3999999999999999" stroke="#222222" stroke-width="0.25" stroke-dasharray="0.9,0.5"/><line x1="112.5" y1="164.5" x2="112.5" y2="166.6" stroke="#222222" stroke-width="0.25" stroke-dasharray="0.9,0.5"/></svg>
+</div>
+
+
+</body>
+</html>

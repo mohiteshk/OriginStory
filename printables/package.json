@@ -1,0 +1,15 @@
+{
+  "name": "originstory-printables",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Isolated print-ready PDF generator for OriginStory Physical Collector's Edition",
+  "scripts": {
+    "print:all": "node scripts/build_all.mjs"
+  },
+  "devDependencies": {
+    "@types/qrcode": "^1.5.6",
+    "playwright": "^1.66.1",
+    "qrcode": "^1.5.4"
+  }
+}
