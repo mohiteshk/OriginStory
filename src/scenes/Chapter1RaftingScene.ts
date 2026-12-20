@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { TouchControls } from '../ui/TouchControls';
 import { DialogueSystem, type DialogueLine } from '../ui/DialogueSystem';
+import { ChatFeed } from '../ui/ChatFeed';
 import { createChapterHeader } from '../ui/ChapterHeader';
 import { SoundFX } from '../audio/SoundFX';
 import {
@@ -37,6 +38,7 @@ export class Chapter1RaftingScene extends Phaser.Scene {
   private motion!: MotionControls;
   private activityGuard!: ActivityGuard;
   private dialogue!: DialogueSystem;
+  private chatFeed!: ChatFeed;
   private setHeaderStatus!: (s: string) => void;
 
   private raft!: Phaser.GameObjects.Image;
@@ -174,6 +176,17 @@ export class Chapter1RaftingScene extends Phaser.Scene {
       5000
     );
     this.dialogue = new DialogueSystem(this);
+    this.chatFeed = new ChatFeed(this, {
+      x: 4,
+      y: 32,
+      width: 122,
+      height: 198,
+      title: 'RAFT CHAT',
+      minIntervalMs: 700,
+      maxQueue: 5,
+      emptyText: 'Chat is quiet...\nmake a splash!',
+      visible: false
+    });
 
     this.cameras.main.fadeIn(250, 26, 26, 46);
 
@@ -183,6 +196,7 @@ export class Chapter1RaftingScene extends Phaser.Scene {
       this.motion.calibrate();
       this.activityGuard.reset(this.time.now);
       this.controls.show();
+      this.chatFeed.show();
       this.showCheerLine('Just sit in front and chill!');
     });
   }
@@ -293,10 +307,11 @@ export class Chapter1RaftingScene extends Phaser.Scene {
 
   private triggerMidgameBanter(category?: Ch1CatchPhrase['category'], forcedLine?: DialogueLine): void {
     const now = this.time.now;
-    if (!forcedLine && now - this.lastBanterAt < 2100) return;
-    this.lastBanterAt = now;
+    if (!forcedLine && now - this.lastBanterAt < 1600) return;
     const line = forcedLine ?? this.pickNonRepeatingCatchPhrase(category);
-    this.dialogue.showBanter(line, 2450);
+    if (this.chatFeed.pushMessage(line)) {
+      this.lastBanterAt = now;
+    }
   }
 
   private spawnSplashBurst(x: number, y: number, count = 3, scale = 1): void {
@@ -457,10 +472,10 @@ export class Chapter1RaftingScene extends Phaser.Scene {
     const steerX = Phaser.Math.Clamp(vec.x + tilt.x * 1.15, -1, 1);
     const steerY = Phaser.Math.Clamp(vec.y + tilt.y * 0.75, -1, 1);
     if (Math.abs(vec.x) > 0.15 || Math.abs(vec.y) > 0.15 || Math.abs(tilt.x) > 0.18) {
-      this.activityGuard.markAction(time, 0.05);
+      this.activityGuard.markAction(this.time.now, 0.05);
     }
     if (this.controls.consumeJustPressedA()) {
-      this.activityGuard.markAction(time, 1);
+      this.activityGuard.markAction(this.time.now, 1);
       this.dashBoost = 95;
       SoundFX.splash();
       this.spawnSplashBurst(this.raft.x, this.raft.y + 34, 2, 0.75);
@@ -495,7 +510,7 @@ export class Chapter1RaftingScene extends Phaser.Scene {
         const dist = Phaser.Math.Distance.Between(this.raft.x, this.raft.y, item.sprite.x, item.sprite.y);
         if (dist < hitDist) {
           item.collected = true;
-          this.activityGuard.markAction(time, 1);
+          this.activityGuard.markAction(this.time.now, 1);
           if (item.kind === 'golden_rapid') {
             this.streak++;
             this.maxStreak = Math.max(this.maxStreak, this.streak);
@@ -573,9 +588,9 @@ export class Chapter1RaftingScene extends Phaser.Scene {
     this.comboText.setText(multNow > 1 ? `STREAK x${multNow}!` : `STREAK ${this.streak}`);
     this.comboText.setColor(multNow >= 3 ? '#fb7185' : multNow === 2 ? '#fde047' : '#a7f3d0');
 
-    const idleQuip = this.activityGuard.pollIdleQuip(time);
+    const idleQuip = this.activityGuard.pollIdleQuip(this.time.now);
     if (idleQuip) {
-      this.dialogue.showBanter(idleQuip, 2400);
+      this.chatFeed.pushMessage(idleQuip);
     }
 
     this.updateGfReaction(time);
@@ -594,6 +609,7 @@ export class Chapter1RaftingScene extends Phaser.Scene {
     this.playing = false;
     this.finaleActive = true;
     this.controls.hide();
+    this.chatFeed.hide();
     this.cheerBubble.setVisible(false);
     this.dialogue.hideBanter();
     this.setHeaderStatus('FINALE: THE BIG DROP!');
@@ -748,6 +764,7 @@ export class Chapter1RaftingScene extends Phaser.Scene {
     this.playing = false;
     this.finaleActive = false;
     this.controls.hide();
+    this.chatFeed.hide();
     this.dialogue.hideBanter();
     this.gfFrame.setPosition(this.gfFrameBase.x, this.gfFrameBase.y);
 

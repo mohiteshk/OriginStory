@@ -329,7 +329,9 @@ export class Chapter3BeachScene extends Phaser.Scene {
     ]);
 
     // Extra click/tap dismiss handler when lingering on the Cliff Bay Vista
-    this.input.on('pointerdown', () => {
+    this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      const wp = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
+      if (wp.y <= 28) return;
       if (this.beat === 'vista_pause' && this.time.now >= this.vistaInputArmAt) {
         this.dismissVistaAndResumeTrek();
       }
