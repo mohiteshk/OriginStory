@@ -33,6 +33,9 @@ const FEAR_STATES: Array<{ key: string; label: string; color: string; amp: numbe
   { key: 'gf_max_panic', label: 'MAX PANIC!!', color: '#fca5a5', amp: 4.2, freq: 0.07 }
 ];
 
+const FEAR_THRESHOLDS = [0, 1.0, 2.6, 4.5, 6.8];
+const FEAR_MIN_HOLD_MS = 3800;
+
 export class Chapter1RaftingScene extends Phaser.Scene {
   private controls!: TouchControls;
   private motion!: MotionControls;
@@ -61,13 +64,17 @@ export class Chapter1RaftingScene extends Phaser.Scene {
   private cheerTimer = 0;
 
   private playing = false;
+  private reviewingChat = false;
   private finaleActive = false;
+  private gfIconRemoved = false;
   private timeLeft = 30;
   private score = 0;
   private soakCount = 0;
   private streak = 0;
   private maxStreak = 0;
   private fearLevel = 0;
+  private fearMeter = 0;
+  private lastFearChangeAt = -10000;
   private rockHits = 0;
   private spawnTimer = 0;
   private dashBoost = 0;
@@ -96,13 +103,17 @@ export class Chapter1RaftingScene extends Phaser.Scene {
 
   public create(): void {
     this.playing = false;
+    this.reviewingChat = false;
     this.finaleActive = false;
+    this.gfIconRemoved = false;
     this.timeLeft = 30;
     this.score = 0;
     this.soakCount = 0;
     this.streak = 0;
     this.maxStreak = 0;
     this.fearLevel = 0;
+    this.fearMeter = 0;
+    this.lastFearChangeAt = -10000;
     this.rockHits = 0;
     this.spawnTimer = 0;
     this.dashBoost = 0;
@@ -243,6 +254,23 @@ export class Chapter1RaftingScene extends Phaser.Scene {
       .setOrigin(0.5);
 
     this.gfFrame.add([this.gfAlarmRing, this.gfFrameOuter, inner, this.gfPortrait, this.gfSweatDrop, this.gfStatusText]);
+  }
+
+  private addFear(amount: number): void {
+    this.fearMeter = Math.min(7.5, this.fearMeter + amount);
+    this.syncFearLevel();
+  }
+
+  private syncFearLevel(): void {
+    if (this.fearLevel >= FEAR_STATES.length - 1) return;
+    const nextThreshold = FEAR_THRESHOLDS[this.fearLevel + 1];
+    if (
+      this.fearMeter >= nextThreshold &&
+      this.time.now - this.lastFearChangeAt >= FEAR_MIN_HOLD_MS
+    ) {
+      this.fearLevel++;
+      this.lastFearChangeAt = this.time.now;
+    }
   }
 
   private updateGfReaction(time: number): void {
@@ -428,11 +456,13 @@ export class Chapter1RaftingScene extends Phaser.Scene {
     const dt = deltaMs / 1000;
 
     if (this.finaleActive) {
-      this.updateGfReaction(time);
+      if (!this.gfIconRemoved) {
+        this.updateGfReaction(time);
+      }
       return;
     }
 
-    const scrollSpeed = this.playing ? 155 + this.dashBoost : 55;
+    const scrollSpeed = this.playing ? 155 + this.dashBoost : this.reviewingChat ? 32 : 55;
     for (const line of this.riverLines) {
       line.y += scrollSpeed * dt;
       if (line.y > 380) {
@@ -517,7 +547,7 @@ export class Chapter1RaftingScene extends Phaser.Scene {
             const bonus = 50;
             this.score += bonus;
             this.soakCount++;
-            this.fearLevel = Math.min(4, this.fearLevel + 1);
+            this.addFear(0.9);
             SoundFX.chime();
             this.spawnSplashBurst(item.sprite.x, item.sprite.y, 6, 1.3);
             this.spawnFloatingScore(item.sprite.x, item.sprite.y, 'ZORB RAPID! +50', '#fde047');
@@ -529,7 +559,7 @@ export class Chapter1RaftingScene extends Phaser.Scene {
             const pts = (item.kind === 'waterfall' ? 35 : 15) * mult;
             this.score += pts;
             this.soakCount++;
-            this.fearLevel = Math.min(4, this.fearLevel + 1);
+            this.addFear(item.kind === 'waterfall' ? 0.75 : 0.45);
             this.gfShakeTimer = 0.95;
             SoundFX.splash();
             this.spawnSplashBurst(
@@ -593,6 +623,7 @@ export class Chapter1RaftingScene extends Phaser.Scene {
       this.chatFeed.pushMessage(idleQuip);
     }
 
+    this.syncFearLevel();
     this.updateGfReaction(time);
 
     if (this.timeLeft <= 0) {
@@ -600,9 +631,36 @@ export class Chapter1RaftingScene extends Phaser.Scene {
         this.timeLeft = 2.0;
         this.setHeaderStatus('STEER OR PADDLE FIRST! | PTS ' + this.score);
       } else {
-        this.startWaterfallDropFinale();
+        this.startChatReview();
       }
     }
+  }
+
+  private startChatReview(): void {
+    this.playing = false;
+    this.reviewingChat = true;
+    this.controls.hide();
+    this.cheerBubble.setVisible(false);
+    this.dialogue.hideBanter();
+    this.gfFrame.setPosition(this.gfFrameBase.x, this.gfFrameBase.y);
+    this.setHeaderStatus('CHAT RECAP | READ & CONTINUE');
+
+    for (const item of this.items) {
+      item.sprite.destroy();
+    }
+    this.items = [];
+
+    this.chatFeed.openReviewOverlay(
+      () => {
+        if (!this.scene.isActive()) return;
+        this.reviewingChat = false;
+        this.startWaterfallDropFinale();
+      },
+      {
+        title: 'RAFT CHAT LOG',
+        buttonLabel: 'CONTINUE >>'
+      }
+    );
   }
 
   private startWaterfallDropFinale(): void {
@@ -743,13 +801,18 @@ export class Chapter1RaftingScene extends Phaser.Scene {
             });
           }
 
-          if (this.textures.exists('gf_drenched')) {
-            this.gfPortrait.setTexture('gf_drenched').setDisplaySize(58, 58);
-            this.gfStatusText.setText('DRENCHED!').setColor('#7dd3fc');
-            this.gfAlarmRing.setVisible(false);
-            this.gfFrameOuter.setStrokeStyle(3, 0x38bdf8);
-            this.fearLevel = 0;
-          }
+          this.gfIconRemoved = true;
+          this.fearLevel = 0;
+          this.gfAlarmRing.setVisible(false);
+          this.gfFrame.setPosition(this.gfFrameBase.x, this.gfFrameBase.y);
+          this.tweens.add({
+            targets: this.gfFrame,
+            alpha: 0,
+            duration: 280,
+            onComplete: () => {
+              this.gfFrame.setVisible(false);
+            }
+          });
 
           this.time.delayedCall(1450, () => {
             if (!this.scene.isActive()) return;
@@ -762,11 +825,14 @@ export class Chapter1RaftingScene extends Phaser.Scene {
 
   private finishChapter(): void {
     this.playing = false;
+    this.reviewingChat = false;
     this.finaleActive = false;
     this.controls.hide();
     this.chatFeed.hide();
     this.dialogue.hideBanter();
-    this.gfFrame.setPosition(this.gfFrameBase.x, this.gfFrameBase.y);
+    this.gfIconRemoved = true;
+    this.gfAlarmRing.setVisible(false);
+    this.gfFrame.setVisible(false).setAlpha(0).setPosition(this.gfFrameBase.x, this.gfFrameBase.y);
 
     const usedAlt = this.score < 90;
     const stars: 1 | 2 | 3 = this.score >= 220 ? 3 : this.score >= 100 ? 2 : 1;
