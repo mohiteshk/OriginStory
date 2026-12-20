@@ -769,6 +769,18 @@ def main() -> None:
         OUT_SPRITES_DIR / "gf_walk_arcade.png",
         "gf_walk_arcade",
     )
+    if (RAW_DIR / "me_ch1.png").exists():
+        process_walk_sheet(
+            RAW_DIR / "me_ch1.png",
+            OUT_SPRITES_DIR / "me_walk_ch1.png",
+            "me_walk_ch1",
+        )
+    if (RAW_DIR / "gf_ch1.png").exists():
+        process_walk_sheet(
+            RAW_DIR / "gf_ch1.png",
+            OUT_SPRITES_DIR / "gf_walk_ch1.png",
+            "gf_walk_ch1",
+        )
     me_jump_sheet = process_jump_sheet(RAW_DIR / "me_jump.png", OUT_SPRITES_DIR / "me_jump.png")
 
     process_portrait_sheet(
@@ -783,7 +795,7 @@ def main() -> None:
     )
     process_portrait_sheet(
         RAW_DIR / "gf_portraits_ch1_fear.png",
-        ["gf_uneasy", "gf_scared", "gf_max_panic", "gf_drenched"],
+        ["gf_ch1_uneasy", "gf_ch1_scared", "gf_ch1_max_panic", "gf_ch1_drenched"],
         preserve_sleeve_watermark=True,
         preserve_pale_fx=True,
     )
@@ -809,6 +821,20 @@ def main() -> None:
         ["me_arcade_happy", "me_arcade_smirk", "me_arcade_nervous", "me_arcade_proud"],
         preserve_sleeve_watermark=True,
     )
+    if (RAW_DIR / "gf_portraits_ch1.png").exists():
+        process_portrait_sheet(
+            RAW_DIR / "gf_portraits_ch1.png",
+            ["gf_ch1_happy", "gf_ch1_terrified", "gf_ch1_smirk", "gf_ch1_squint"],
+            preserve_sleeve_watermark=True,
+            preserve_pale_fx=True,
+        )
+    if (RAW_DIR / "me_portraits_ch1.png").exists():
+        process_portrait_sheet(
+            RAW_DIR / "me_portraits_ch1.png",
+            ["me_ch1_happy", "me_ch1_terrified", "me_ch1_smirk", "me_ch1_squint"],
+            preserve_sleeve_watermark=True,
+            preserve_pale_fx=True,
+        )
 
     process_raft_and_fx_sheet()
     process_carrom_pieces()

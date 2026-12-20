@@ -60,7 +60,7 @@ export class BootScene extends Phaser.Scene {
       }
 
       const spriteMatch = rawAssetPath.match(
-        /\/assets\/sprites\/(me_walk|gf_walk|me_walk_shirtless|me_walk_arcade|gf_walk_arcade)\.(png|webp)$/i
+        /\/assets\/sprites\/(me_walk|gf_walk|me_walk_ch1|gf_walk_ch1|me_walk_shirtless|me_walk_arcade|gf_walk_arcade)\.(png|webp)$/i
       );
       if (spriteMatch) {
         this.load.spritesheet(spriteMatch[1], assetPath, {
@@ -110,6 +110,8 @@ export class BootScene extends Phaser.Scene {
     // Register 4-direction Stardew-style walk + idle animations & jump animations
     registerCharacterWalkAnimations(this, 'me_walk');
     registerCharacterWalkAnimations(this, 'gf_walk');
+    registerCharacterWalkAnimations(this, 'me_walk_ch1', 'me_ch1');
+    registerCharacterWalkAnimations(this, 'gf_walk_ch1', 'gf_ch1');
     registerCharacterWalkAnimations(this, 'me_walk_shirtless');
     registerCharacterWalkAnimations(this, 'me_walk_arcade', 'me_arcade');
     registerCharacterWalkAnimations(this, 'gf_walk_arcade', 'gf_arcade');

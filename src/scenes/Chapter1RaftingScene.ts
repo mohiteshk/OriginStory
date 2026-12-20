@@ -25,12 +25,12 @@ interface RiverItem {
   closeCalled?: boolean;
 }
 
-const FEAR_STATES: Array<{ key: string; label: string; color: string; amp: number; freq: number }> = [
-  { key: 'gf_happy', label: 'CHILL', color: '#a7f3d0', amp: 0, freq: 0 },
-  { key: 'gf_uneasy', label: 'UNEASY...', color: '#fde68a', amp: 0.9, freq: 0.018 },
-  { key: 'gf_scared', label: 'SCARED!', color: '#fdba74', amp: 1.8, freq: 0.032 },
-  { key: 'gf_terrified', label: 'TERRIFIED!', color: '#fb923c', amp: 2.8, freq: 0.048 },
-  { key: 'gf_max_panic', label: 'MAX PANIC!!', color: '#fca5a5', amp: 4.2, freq: 0.07 }
+const FEAR_STATES: Array<{ key: string; fallback: string; label: string; color: string; amp: number; freq: number }> = [
+  { key: 'gf_ch1_happy', fallback: 'gf_happy', label: 'CHILL', color: '#a7f3d0', amp: 0, freq: 0 },
+  { key: 'gf_ch1_uneasy', fallback: 'gf_uneasy', label: 'UNEASY...', color: '#fde68a', amp: 0.9, freq: 0.018 },
+  { key: 'gf_ch1_scared', fallback: 'gf_scared', label: 'SCARED!', color: '#fdba74', amp: 1.8, freq: 0.032 },
+  { key: 'gf_ch1_terrified', fallback: 'gf_terrified', label: 'TERRIFIED!', color: '#fb923c', amp: 2.8, freq: 0.048 },
+  { key: 'gf_ch1_max_panic', fallback: 'gf_max_panic', label: 'MAX PANIC!!', color: '#fca5a5', amp: 4.2, freq: 0.07 }
 ];
 
 const FEAR_THRESHOLDS = [0, 1.0, 2.6, 4.5, 6.8];
@@ -130,13 +130,15 @@ export class Chapter1RaftingScene extends Phaser.Scene {
     this.drawRiverEnvironment();
 
     const raftKey = this.textures.exists('raft_topdown') ? 'raft_topdown' : 'raft';
+    const gfSpriteKey = this.textures.exists('gf_walk_ch1') ? 'gf_walk_ch1' : 'gf_walk';
+    const meSpriteKey = this.textures.exists('me_walk_ch1') ? 'me_walk_ch1' : 'me_walk';
     this.raft = this.add.image(320, 265, raftKey).setDisplaySize(54, 88).setDepth(20);
     this.gfRaftSprite = this.add
-      .sprite(320, 249, 'gf_walk', getIdleFrame('down'))
+      .sprite(320, 249, gfSpriteKey, getIdleFrame('down'))
       .setDisplaySize(28, 38)
       .setDepth(22);
     this.meRaftSprite = this.add
-      .sprite(320, 274, 'me_walk', getIdleFrame('down'))
+      .sprite(320, 274, meSpriteKey, getIdleFrame('down'))
       .setDisplaySize(28, 38)
       .setDepth(23);
 
@@ -179,9 +181,9 @@ export class Chapter1RaftingScene extends Phaser.Scene {
     this.motion.createToggleBadge(584, 152);
     this.activityGuard = new ActivityGuard(
       [
-        { speaker: 'gf', expr: 'squint', text: 'Hello?? Are you even steering the raft?!' },
-        { speaker: 'me', expr: 'smirk', text: 'Oops, got distracted! Grabbing the paddle!' },
-        { speaker: 'gf', expr: 'uneasy', text: "Do something, Water-Type! We're drifting!" }
+        { speaker: 'gf', expr: 'squint', portrait: 'gf_ch1_squint', text: 'Hello?? Are you even steering the raft?!' },
+        { speaker: 'me', expr: 'smirk', portrait: 'me_ch1_smirk', text: 'Oops, got distracted! Grabbing the paddle!' },
+        { speaker: 'gf', expr: 'uneasy', portrait: 'gf_ch1_uneasy', text: "Do something, Water-Type! We're drifting!" }
       ],
       4500,
       5000
@@ -242,7 +244,8 @@ export class Chapter1RaftingScene extends Phaser.Scene {
       .setVisible(false);
     this.gfFrameOuter = this.add.rectangle(0, 0, 74, 84, 0x2b1810).setStrokeStyle(3, 0xf4d58d);
     const inner = this.add.rectangle(0, -6, 62, 62, 0xfde2e4);
-    this.gfPortrait = this.add.image(0, -6, 'gf_happy').setDisplaySize(58, 58);
+    const startPortraitKey = this.textures.exists('gf_ch1_happy') ? 'gf_ch1_happy' : 'gf_happy';
+    this.gfPortrait = this.add.image(0, -6, startPortraitKey).setDisplaySize(58, 58);
     this.gfSweatDrop = this.add.circle(23, -24, 3.5, 0x38bdf8, 0).setStrokeStyle(1, 0xe0f2fe, 0);
     this.gfStatusText = this.add
       .text(0, 32, 'CHILL', {
@@ -275,8 +278,9 @@ export class Chapter1RaftingScene extends Phaser.Scene {
 
   private updateGfReaction(time: number): void {
     const state = FEAR_STATES[Phaser.Math.Clamp(this.fearLevel, 0, FEAR_STATES.length - 1)];
-    if (this.gfPortrait.texture.key !== state.key && this.textures.exists(state.key)) {
-      this.gfPortrait.setTexture(state.key).setDisplaySize(58, 58);
+    const targetPortraitKey = this.textures.exists(state.key) ? state.key : state.fallback;
+    if (this.gfPortrait.texture.key !== targetPortraitKey && this.textures.exists(targetPortraitKey)) {
+      this.gfPortrait.setTexture(targetPortraitKey).setDisplaySize(58, 58);
     }
     this.gfStatusText.setText(state.label).setColor(state.color);
 
@@ -694,9 +698,11 @@ export class Chapter1RaftingScene extends Phaser.Scene {
 
       // Bring raft & characters onto the upper cliff river crest
       const raftTopKey = this.textures.exists('raft_topdown') ? 'raft_topdown' : 'raft';
+      const gfSpriteKey = this.textures.exists('gf_walk_ch1') ? 'gf_walk_ch1' : 'gf_walk';
+      const meSpriteKey = this.textures.exists('me_walk_ch1') ? 'me_walk_ch1' : 'me_walk';
       const finaleRaft = this.add.image(94, 48, raftTopKey).setDisplaySize(34, 54).setRotation(0.85).setDepth(520);
-      const fGf = this.add.sprite(104, 43, 'gf_walk', getIdleFrame('right')).setDisplaySize(20, 28).setDepth(522);
-      const fMe = this.add.sprite(84, 53, 'me_walk', getIdleFrame('right')).setDisplaySize(20, 28).setDepth(523);
+      const fGf = this.add.sprite(104, 43, gfSpriteKey, getIdleFrame('right')).setDisplaySize(20, 28).setDepth(522);
+      const fMe = this.add.sprite(84, 53, meSpriteKey, getIdleFrame('right')).setDisplaySize(20, 28).setDepth(523);
       finaleLayers.push(finaleRaft, fGf, fMe);
 
       this.cameras.main.fadeIn(260, 20, 35, 55);
