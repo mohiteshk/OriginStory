@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { TouchControls } from '../ui/TouchControls';
 import { DialogueSystem, type DialogueLine } from '../ui/DialogueSystem';
+import { ChatFeed } from '../ui/ChatFeed';
 import { createChapterHeader } from '../ui/ChapterHeader';
 import { SoundFX } from '../audio/SoundFX';
 import {
@@ -24,19 +25,23 @@ interface RiverItem {
   closeCalled?: boolean;
 }
 
-const FEAR_STATES: Array<{ key: string; label: string; color: string; amp: number; freq: number }> = [
-  { key: 'gf_happy', label: 'CHILL', color: '#a7f3d0', amp: 0, freq: 0 },
-  { key: 'gf_uneasy', label: 'UNEASY...', color: '#fde68a', amp: 0.9, freq: 0.018 },
-  { key: 'gf_scared', label: 'SCARED!', color: '#fdba74', amp: 1.8, freq: 0.032 },
-  { key: 'gf_terrified', label: 'TERRIFIED!', color: '#fb923c', amp: 2.8, freq: 0.048 },
-  { key: 'gf_max_panic', label: 'MAX PANIC!!', color: '#fca5a5', amp: 4.2, freq: 0.07 }
+const FEAR_STATES: Array<{ key: string; fallback: string; label: string; color: string; amp: number; freq: number }> = [
+  { key: 'gf_ch1_happy', fallback: 'gf_happy', label: 'CHILL', color: '#a7f3d0', amp: 0, freq: 0 },
+  { key: 'gf_ch1_uneasy', fallback: 'gf_uneasy', label: 'UNEASY...', color: '#fde68a', amp: 0.9, freq: 0.018 },
+  { key: 'gf_ch1_scared', fallback: 'gf_scared', label: 'SCARED!', color: '#fdba74', amp: 1.8, freq: 0.032 },
+  { key: 'gf_ch1_terrified', fallback: 'gf_terrified', label: 'TERRIFIED!', color: '#fb923c', amp: 2.8, freq: 0.048 },
+  { key: 'gf_ch1_max_panic', fallback: 'gf_max_panic', label: 'MAX PANIC!!', color: '#fca5a5', amp: 4.2, freq: 0.07 }
 ];
+
+const FEAR_THRESHOLDS = [0, 1.0, 2.6, 4.5, 6.8];
+const FEAR_MIN_HOLD_MS = 3800;
 
 export class Chapter1RaftingScene extends Phaser.Scene {
   private controls!: TouchControls;
   private motion!: MotionControls;
   private activityGuard!: ActivityGuard;
   private dialogue!: DialogueSystem;
+  private chatFeed!: ChatFeed;
   private setHeaderStatus!: (s: string) => void;
 
   private raft!: Phaser.GameObjects.Image;
@@ -59,13 +64,17 @@ export class Chapter1RaftingScene extends Phaser.Scene {
   private cheerTimer = 0;
 
   private playing = false;
+  private reviewingChat = false;
   private finaleActive = false;
+  private gfIconRemoved = false;
   private timeLeft = 30;
   private score = 0;
   private soakCount = 0;
   private streak = 0;
   private maxStreak = 0;
   private fearLevel = 0;
+  private fearMeter = 0;
+  private lastFearChangeAt = -10000;
   private rockHits = 0;
   private spawnTimer = 0;
   private dashBoost = 0;
@@ -94,13 +103,17 @@ export class Chapter1RaftingScene extends Phaser.Scene {
 
   public create(): void {
     this.playing = false;
+    this.reviewingChat = false;
     this.finaleActive = false;
+    this.gfIconRemoved = false;
     this.timeLeft = 30;
     this.score = 0;
     this.soakCount = 0;
     this.streak = 0;
     this.maxStreak = 0;
     this.fearLevel = 0;
+    this.fearMeter = 0;
+    this.lastFearChangeAt = -10000;
     this.rockHits = 0;
     this.spawnTimer = 0;
     this.dashBoost = 0;
@@ -117,13 +130,15 @@ export class Chapter1RaftingScene extends Phaser.Scene {
     this.drawRiverEnvironment();
 
     const raftKey = this.textures.exists('raft_topdown') ? 'raft_topdown' : 'raft';
+    const gfSpriteKey = this.textures.exists('gf_walk_ch1') ? 'gf_walk_ch1' : 'gf_walk';
+    const meSpriteKey = this.textures.exists('me_walk_ch1') ? 'me_walk_ch1' : 'me_walk';
     this.raft = this.add.image(320, 265, raftKey).setDisplaySize(54, 88).setDepth(20);
     this.gfRaftSprite = this.add
-      .sprite(320, 249, 'gf_walk', getIdleFrame('down'))
+      .sprite(320, 249, gfSpriteKey, getIdleFrame('down'))
       .setDisplaySize(28, 38)
       .setDepth(22);
     this.meRaftSprite = this.add
-      .sprite(320, 274, 'me_walk', getIdleFrame('down'))
+      .sprite(320, 274, meSpriteKey, getIdleFrame('down'))
       .setDisplaySize(28, 38)
       .setDepth(23);
 
@@ -166,14 +181,25 @@ export class Chapter1RaftingScene extends Phaser.Scene {
     this.motion.createToggleBadge(584, 152);
     this.activityGuard = new ActivityGuard(
       [
-        { speaker: 'gf', expr: 'squint', text: 'Hello?? Are you even steering the raft?!' },
-        { speaker: 'me', expr: 'smirk', text: 'Oops, got distracted! Grabbing the paddle!' },
-        { speaker: 'gf', expr: 'uneasy', text: "Do something, Water-Type! We're drifting!" }
+        { speaker: 'gf', expr: 'squint', portrait: 'gf_ch1_squint', text: 'Hello?? Are you even steering the raft?!' },
+        { speaker: 'me', expr: 'smirk', portrait: 'me_ch1_smirk', text: 'Oops, got distracted! Grabbing the paddle!' },
+        { speaker: 'gf', expr: 'uneasy', portrait: 'gf_ch1_uneasy', text: "Do something, Water-Type! We're drifting!" }
       ],
       4500,
       5000
     );
     this.dialogue = new DialogueSystem(this);
+    this.chatFeed = new ChatFeed(this, {
+      x: 4,
+      y: 32,
+      width: 122,
+      height: 198,
+      title: 'RAFT CHAT',
+      minIntervalMs: 700,
+      maxQueue: 5,
+      emptyText: 'Chat is quiet...\nmake a splash!',
+      visible: false
+    });
 
     this.cameras.main.fadeIn(250, 26, 26, 46);
 
@@ -183,6 +209,7 @@ export class Chapter1RaftingScene extends Phaser.Scene {
       this.motion.calibrate();
       this.activityGuard.reset(this.time.now);
       this.controls.show();
+      this.chatFeed.show();
       this.showCheerLine('Just sit in front and chill!');
     });
   }
@@ -217,7 +244,8 @@ export class Chapter1RaftingScene extends Phaser.Scene {
       .setVisible(false);
     this.gfFrameOuter = this.add.rectangle(0, 0, 74, 84, 0x2b1810).setStrokeStyle(3, 0xf4d58d);
     const inner = this.add.rectangle(0, -6, 62, 62, 0xfde2e4);
-    this.gfPortrait = this.add.image(0, -6, 'gf_happy').setDisplaySize(58, 58);
+    const startPortraitKey = this.textures.exists('gf_ch1_happy') ? 'gf_ch1_happy' : 'gf_happy';
+    this.gfPortrait = this.add.image(0, -6, startPortraitKey).setDisplaySize(58, 58);
     this.gfSweatDrop = this.add.circle(23, -24, 3.5, 0x38bdf8, 0).setStrokeStyle(1, 0xe0f2fe, 0);
     this.gfStatusText = this.add
       .text(0, 32, 'CHILL', {
@@ -231,10 +259,28 @@ export class Chapter1RaftingScene extends Phaser.Scene {
     this.gfFrame.add([this.gfAlarmRing, this.gfFrameOuter, inner, this.gfPortrait, this.gfSweatDrop, this.gfStatusText]);
   }
 
+  private addFear(amount: number): void {
+    this.fearMeter = Math.min(7.5, this.fearMeter + amount);
+    this.syncFearLevel();
+  }
+
+  private syncFearLevel(): void {
+    if (this.fearLevel >= FEAR_STATES.length - 1) return;
+    const nextThreshold = FEAR_THRESHOLDS[this.fearLevel + 1];
+    if (
+      this.fearMeter >= nextThreshold &&
+      this.time.now - this.lastFearChangeAt >= FEAR_MIN_HOLD_MS
+    ) {
+      this.fearLevel++;
+      this.lastFearChangeAt = this.time.now;
+    }
+  }
+
   private updateGfReaction(time: number): void {
     const state = FEAR_STATES[Phaser.Math.Clamp(this.fearLevel, 0, FEAR_STATES.length - 1)];
-    if (this.gfPortrait.texture.key !== state.key && this.textures.exists(state.key)) {
-      this.gfPortrait.setTexture(state.key).setDisplaySize(58, 58);
+    const targetPortraitKey = this.textures.exists(state.key) ? state.key : state.fallback;
+    if (this.gfPortrait.texture.key !== targetPortraitKey && this.textures.exists(targetPortraitKey)) {
+      this.gfPortrait.setTexture(targetPortraitKey).setDisplaySize(58, 58);
     }
     this.gfStatusText.setText(state.label).setColor(state.color);
 
@@ -293,10 +339,11 @@ export class Chapter1RaftingScene extends Phaser.Scene {
 
   private triggerMidgameBanter(category?: Ch1CatchPhrase['category'], forcedLine?: DialogueLine): void {
     const now = this.time.now;
-    if (!forcedLine && now - this.lastBanterAt < 2100) return;
-    this.lastBanterAt = now;
+    if (!forcedLine && now - this.lastBanterAt < 1600) return;
     const line = forcedLine ?? this.pickNonRepeatingCatchPhrase(category);
-    this.dialogue.showBanter(line, 2450);
+    if (this.chatFeed.pushMessage(line)) {
+      this.lastBanterAt = now;
+    }
   }
 
   private spawnSplashBurst(x: number, y: number, count = 3, scale = 1): void {
@@ -413,11 +460,13 @@ export class Chapter1RaftingScene extends Phaser.Scene {
     const dt = deltaMs / 1000;
 
     if (this.finaleActive) {
-      this.updateGfReaction(time);
+      if (!this.gfIconRemoved) {
+        this.updateGfReaction(time);
+      }
       return;
     }
 
-    const scrollSpeed = this.playing ? 155 + this.dashBoost : 55;
+    const scrollSpeed = this.playing ? 155 + this.dashBoost : this.reviewingChat ? 32 : 55;
     for (const line of this.riverLines) {
       line.y += scrollSpeed * dt;
       if (line.y > 380) {
@@ -457,10 +506,10 @@ export class Chapter1RaftingScene extends Phaser.Scene {
     const steerX = Phaser.Math.Clamp(vec.x + tilt.x * 1.15, -1, 1);
     const steerY = Phaser.Math.Clamp(vec.y + tilt.y * 0.75, -1, 1);
     if (Math.abs(vec.x) > 0.15 || Math.abs(vec.y) > 0.15 || Math.abs(tilt.x) > 0.18) {
-      this.activityGuard.markAction(time, 0.05);
+      this.activityGuard.markAction(this.time.now, 0.05);
     }
     if (this.controls.consumeJustPressedA()) {
-      this.activityGuard.markAction(time, 1);
+      this.activityGuard.markAction(this.time.now, 1);
       this.dashBoost = 95;
       SoundFX.splash();
       this.spawnSplashBurst(this.raft.x, this.raft.y + 34, 2, 0.75);
@@ -495,14 +544,14 @@ export class Chapter1RaftingScene extends Phaser.Scene {
         const dist = Phaser.Math.Distance.Between(this.raft.x, this.raft.y, item.sprite.x, item.sprite.y);
         if (dist < hitDist) {
           item.collected = true;
-          this.activityGuard.markAction(time, 1);
+          this.activityGuard.markAction(this.time.now, 1);
           if (item.kind === 'golden_rapid') {
             this.streak++;
             this.maxStreak = Math.max(this.maxStreak, this.streak);
             const bonus = 50;
             this.score += bonus;
             this.soakCount++;
-            this.fearLevel = Math.min(4, this.fearLevel + 1);
+            this.addFear(0.9);
             SoundFX.chime();
             this.spawnSplashBurst(item.sprite.x, item.sprite.y, 6, 1.3);
             this.spawnFloatingScore(item.sprite.x, item.sprite.y, 'ZORB RAPID! +50', '#fde047');
@@ -514,7 +563,7 @@ export class Chapter1RaftingScene extends Phaser.Scene {
             const pts = (item.kind === 'waterfall' ? 35 : 15) * mult;
             this.score += pts;
             this.soakCount++;
-            this.fearLevel = Math.min(4, this.fearLevel + 1);
+            this.addFear(item.kind === 'waterfall' ? 0.75 : 0.45);
             this.gfShakeTimer = 0.95;
             SoundFX.splash();
             this.spawnSplashBurst(
@@ -573,11 +622,12 @@ export class Chapter1RaftingScene extends Phaser.Scene {
     this.comboText.setText(multNow > 1 ? `STREAK x${multNow}!` : `STREAK ${this.streak}`);
     this.comboText.setColor(multNow >= 3 ? '#fb7185' : multNow === 2 ? '#fde047' : '#a7f3d0');
 
-    const idleQuip = this.activityGuard.pollIdleQuip(time);
+    const idleQuip = this.activityGuard.pollIdleQuip(this.time.now);
     if (idleQuip) {
-      this.dialogue.showBanter(idleQuip, 2400);
+      this.chatFeed.pushMessage(idleQuip);
     }
 
+    this.syncFearLevel();
     this.updateGfReaction(time);
 
     if (this.timeLeft <= 0) {
@@ -585,15 +635,43 @@ export class Chapter1RaftingScene extends Phaser.Scene {
         this.timeLeft = 2.0;
         this.setHeaderStatus('STEER OR PADDLE FIRST! | PTS ' + this.score);
       } else {
-        this.startWaterfallDropFinale();
+        this.startChatReview();
       }
     }
+  }
+
+  private startChatReview(): void {
+    this.playing = false;
+    this.reviewingChat = true;
+    this.controls.hide();
+    this.cheerBubble.setVisible(false);
+    this.dialogue.hideBanter();
+    this.gfFrame.setPosition(this.gfFrameBase.x, this.gfFrameBase.y);
+    this.setHeaderStatus('CHAT RECAP | READ & CONTINUE');
+
+    for (const item of this.items) {
+      item.sprite.destroy();
+    }
+    this.items = [];
+
+    this.chatFeed.openReviewOverlay(
+      () => {
+        if (!this.scene.isActive()) return;
+        this.reviewingChat = false;
+        this.startWaterfallDropFinale();
+      },
+      {
+        title: 'RAFT CHAT LOG',
+        buttonLabel: 'CONTINUE >>'
+      }
+    );
   }
 
   private startWaterfallDropFinale(): void {
     this.playing = false;
     this.finaleActive = true;
     this.controls.hide();
+    this.chatFeed.hide();
     this.cheerBubble.setVisible(false);
     this.dialogue.hideBanter();
     this.setHeaderStatus('FINALE: THE BIG DROP!');
@@ -620,9 +698,11 @@ export class Chapter1RaftingScene extends Phaser.Scene {
 
       // Bring raft & characters onto the upper cliff river crest
       const raftTopKey = this.textures.exists('raft_topdown') ? 'raft_topdown' : 'raft';
+      const gfSpriteKey = this.textures.exists('gf_walk_ch1') ? 'gf_walk_ch1' : 'gf_walk';
+      const meSpriteKey = this.textures.exists('me_walk_ch1') ? 'me_walk_ch1' : 'me_walk';
       const finaleRaft = this.add.image(94, 48, raftTopKey).setDisplaySize(34, 54).setRotation(0.85).setDepth(520);
-      const fGf = this.add.sprite(104, 43, 'gf_walk', getIdleFrame('right')).setDisplaySize(20, 28).setDepth(522);
-      const fMe = this.add.sprite(84, 53, 'me_walk', getIdleFrame('right')).setDisplaySize(20, 28).setDepth(523);
+      const fGf = this.add.sprite(104, 43, gfSpriteKey, getIdleFrame('right')).setDisplaySize(20, 28).setDepth(522);
+      const fMe = this.add.sprite(84, 53, meSpriteKey, getIdleFrame('right')).setDisplaySize(20, 28).setDepth(523);
       finaleLayers.push(finaleRaft, fGf, fMe);
 
       this.cameras.main.fadeIn(260, 20, 35, 55);
@@ -727,13 +807,18 @@ export class Chapter1RaftingScene extends Phaser.Scene {
             });
           }
 
-          if (this.textures.exists('gf_drenched')) {
-            this.gfPortrait.setTexture('gf_drenched').setDisplaySize(58, 58);
-            this.gfStatusText.setText('DRENCHED!').setColor('#7dd3fc');
-            this.gfAlarmRing.setVisible(false);
-            this.gfFrameOuter.setStrokeStyle(3, 0x38bdf8);
-            this.fearLevel = 0;
-          }
+          this.gfIconRemoved = true;
+          this.fearLevel = 0;
+          this.gfAlarmRing.setVisible(false);
+          this.gfFrame.setPosition(this.gfFrameBase.x, this.gfFrameBase.y);
+          this.tweens.add({
+            targets: this.gfFrame,
+            alpha: 0,
+            duration: 280,
+            onComplete: () => {
+              this.gfFrame.setVisible(false);
+            }
+          });
 
           this.time.delayedCall(1450, () => {
             if (!this.scene.isActive()) return;
@@ -746,10 +831,14 @@ export class Chapter1RaftingScene extends Phaser.Scene {
 
   private finishChapter(): void {
     this.playing = false;
+    this.reviewingChat = false;
     this.finaleActive = false;
     this.controls.hide();
+    this.chatFeed.hide();
     this.dialogue.hideBanter();
-    this.gfFrame.setPosition(this.gfFrameBase.x, this.gfFrameBase.y);
+    this.gfIconRemoved = true;
+    this.gfAlarmRing.setVisible(false);
+    this.gfFrame.setVisible(false).setAlpha(0).setPosition(this.gfFrameBase.x, this.gfFrameBase.y);
 
     const usedAlt = this.score < 90;
     const stars: 1 | 2 | 3 = this.score >= 220 ? 3 : this.score >= 100 ? 2 : 1;

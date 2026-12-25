@@ -11,31 +11,37 @@ export const CH1_SETUP: DialogueLine[] = [
   {
     speaker: 'gf',
     expr: 'terrified',
+    portrait: 'gf_ch1_terrified',
     text: 'Okay, quick question. How deep is this river? And why does that waterfall sound angry?'
   },
   {
     speaker: 'me',
     expr: 'happy',
+    portrait: 'me_ch1_happy',
     text: "Relax! I am basically a Water-Type Pokémon. Just sit in the front and chill. I've got the steering."
   },
   {
     speaker: 'gf',
     expr: 'squint',
+    portrait: 'gf_ch1_squint',
     text: "That sentence did not make me feel better. Wait—you're wearing a life jacket too, right?"
   },
   {
     speaker: 'me',
     expr: 'smirk',
+    portrait: 'me_ch1_smirk',
     text: "Details, details. Look at those rapids! That's the fun lane."
   },
   {
     speaker: 'gf',
     expr: 'terrified',
+    portrait: 'gf_ch1_terrified',
     text: 'DO NOT steer into the fun lane. Please steer into the boring dry lane.'
   },
   {
     speaker: 'me',
     expr: 'happy',
+    portrait: 'me_ch1_happy',
     text: 'No promises! Hold onto the rope!'
   }
 ];
@@ -44,26 +50,31 @@ export const CH1_BANTER = {
   splash1: {
     speaker: 'gf',
     expr: 'uneasy',
+    portrait: 'gf_ch1_uneasy',
     text: 'MY SOUL JUST LEFT MY BODY!'
   } as DialogueLine,
   splash2: {
     speaker: 'me',
     expr: 'happy',
+    portrait: 'me_ch1_happy',
     text: "WOOO! Bonus points! You're doing great up front!"
   } as DialogueLine,
   waterfall: {
     speaker: 'gf',
     expr: 'scared',
+    portrait: 'gf_ch1_scared',
     text: 'I SPECIFICALLY SAID NOT THE WATERFALL!!'
   } as DialogueLine,
   dodge: {
     speaker: 'gf',
     expr: 'squint',
+    portrait: 'gf_ch1_squint',
     text: "Why are you smiling like that? You're a menace."
   } as DialogueLine,
   zorbing: {
     speaker: 'me',
     expr: 'smirk',
+    portrait: 'me_ch1_smirk',
     text: 'Next up: zorbing! Basically rafting inside a giant hamster ball.'
   } as DialogueLine
 };
@@ -76,71 +87,73 @@ export interface Ch1CatchPhrase {
 export const CH1_CATCHPHRASES: Ch1CatchPhrase[] = [
   {
     category: 'waterfall',
-    line: { speaker: 'gf', expr: 'max_panic', text: "OH GOD WE'RE GOING VERTICAL!" }
+    line: { speaker: 'gf', expr: 'max_panic', portrait: 'gf_ch1_max_panic', text: "OH GOD WE'RE GOING VERTICAL!" }
   },
   {
     category: 'hit',
-    line: { speaker: 'gf', expr: 'scared', text: "IS THIS STILL CONSIDERED 'CHILL'?!" }
+    line: { speaker: 'gf', expr: 'scared', portrait: 'gf_ch1_scared', text: "IS THIS STILL CONSIDERED 'CHILL'?!" }
   },
   {
     category: 'hit',
-    line: { speaker: 'gf', expr: 'terrified', text: 'I AM NEVER TRUSTING A WATER-TYPE AGAIN!' }
+    line: { speaker: 'gf', expr: 'terrified', portrait: 'gf_ch1_terrified', text: 'I AM NEVER TRUSTING A WATER-TYPE AGAIN!' }
   },
   {
     category: 'waterfall',
-    line: { speaker: 'gf', expr: 'max_panic', text: 'MY LIFE JUST FLASHED—AND IT WAS ALL WET!' }
+    line: { speaker: 'gf', expr: 'max_panic', portrait: 'gf_ch1_max_panic', text: 'MY LIFE JUST FLASHED—AND IT WAS ALL WET!' }
   },
   {
     category: 'hit',
-    line: { speaker: 'me', expr: 'happy', text: 'WOOO! Free roller coaster!' }
+    line: { speaker: 'me', expr: 'happy', portrait: 'me_ch1_happy', text: 'WOOO! Free roller coaster!' }
   },
   {
     category: 'tease',
-    line: { speaker: 'me', expr: 'smirk', text: "Just lean forward, you're basically the hood ornament!" }
+    line: { speaker: 'me', expr: 'smirk', portrait: 'me_ch1_smirk', text: "Just lean forward, you're basically the hood ornament!" }
   },
   {
     category: 'dodge',
-    line: { speaker: 'gf', expr: 'scared', text: 'Why are you steering WITH your eyes closed??' }
+    line: { speaker: 'gf', expr: 'scared', portrait: 'gf_ch1_scared', text: 'Why are you steering WITH your eyes closed??' }
   },
   {
     category: 'hit',
-    line: { speaker: 'gf', expr: 'uneasy', text: 'Okay, my shoes are officially aquariums now.' }
+    line: { speaker: 'gf', expr: 'uneasy', portrait: 'gf_ch1_uneasy', text: 'Okay, my shoes are officially aquariums now.' }
   },
   {
     category: 'waterfall',
-    line: { speaker: 'me', expr: 'smirk', text: 'Look Ma, no brakes! Straight into the foam!' }
+    line: { speaker: 'me', expr: 'smirk', portrait: 'me_ch1_smirk', text: 'Look Ma, no brakes! Straight into the foam!' }
   },
   {
     category: 'dodge',
-    line: { speaker: 'gf', expr: 'squint', text: 'Did we just bounce off a boulder sideways?!' }
+    line: { speaker: 'gf', expr: 'squint', portrait: 'gf_ch1_squint', text: 'Did we just bounce off a boulder sideways?!' }
   },
   {
     category: 'tease',
-    line: { speaker: 'me', expr: 'happy', text: 'Free river facial! Skincare routine unlocked!' }
+    line: { speaker: 'me', expr: 'happy', portrait: 'me_ch1_happy', text: 'Free river facial! Skincare routine unlocked!' }
   },
   {
     category: 'hit',
-    line: { speaker: 'gf', expr: 'terrified', text: 'MY GLASSES HAVE WINDSHIELD WIPERS IN MY DREAMS NOW!' }
+    line: { speaker: 'gf', expr: 'terrified', portrait: 'gf_ch1_terrified', text: 'MY GLASSES HAVE WINDSHIELD WIPERS IN MY DREAMS NOW!' }
   },
   {
     category: 'tease',
-    line: { speaker: 'gf', expr: 'uneasy', text: "If we flip, I'm telling everyone you pushed me!" }
+    line: { speaker: 'gf', expr: 'uneasy', portrait: 'gf_ch1_uneasy', text: "If we flip, I'm telling everyone you pushed me!" }
   },
   {
     category: 'waterfall',
-    line: { speaker: 'me', expr: 'happy', text: 'Squirtle used Hydro Pump! Super effective on passenger!' }
+    line: { speaker: 'me', expr: 'happy', portrait: 'me_ch1_happy', text: 'Squirtle used Hydro Pump! Super effective on passenger!' }
   }
 ];
 
 export const CH1_FINALE_CREST_ME: DialogueLine = {
   speaker: 'me',
   expr: 'smirk',
+  portrait: 'me_ch1_smirk',
   text: 'Oh hey, the river gets really quiet up here!'
 };
 
 export const CH1_FINALE_CREST_GF: DialogueLine = {
   speaker: 'gf',
   expr: 'max_panic',
+  portrait: 'gf_ch1_max_panic',
   text: 'WHERE DID THE REST OF THE RIVER GO?!'
 };
 
@@ -148,26 +161,31 @@ export const CH1_DEBRIEF: DialogueLine[] = [
   {
     speaker: 'gf',
     expr: 'drenched',
+    portrait: 'gf_ch1_drenched',
     text: 'I survived. Barely. I think half the river is currently in my ears.'
   },
   {
     speaker: 'me',
     expr: 'waterfall_wet',
+    portrait: 'me_ch1_happy',
     text: 'See? Totally fine! Told you I had steering handled.'
   },
   {
     speaker: 'gf',
     expr: 'drenched',
+    portrait: 'gf_ch1_drenched',
     text: 'You literally pointed us straight into every single drop.'
   },
   {
     speaker: 'me',
     expr: 'nervous',
+    portrait: 'me_ch1_terrified',
     text: "...Wait. You were actually terrified, weren't you?"
   },
   {
     speaker: 'gf',
     expr: 'smirk',
+    portrait: 'gf_ch1_smirk',
     text: 'Oh, NOW he realizes. You owe me a drink tonight.'
   },
   {

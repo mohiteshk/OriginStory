@@ -6,6 +6,7 @@ import { BootScene } from './scenes/BootScene';
 import { ScrapbookMenuScene } from './scenes/ScrapbookMenuScene';
 import { KeepsakeBoxScene } from './scenes/KeepsakeBoxScene';
 import { PhotoRevealScene } from './scenes/PhotoRevealScene';
+import { PauseOverlayScene } from './scenes/PauseOverlayScene';
 import { Chapter1RaftingScene } from './scenes/Chapter1RaftingScene';
 import { Chapter2CarromScene } from './scenes/Chapter2CarromScene';
 import { Chapter3WaterfallScene } from './scenes/Chapter3WaterfallScene';
@@ -131,7 +132,8 @@ const config: Phaser.Types.Core.GameConfig = {
     Chapter3BusTransitScene,
     Chapter3BeachScene,
     Chapter4BusScene,
-    Chapter5ArcadeScene
+    Chapter5ArcadeScene,
+    PauseOverlayScene
   ]
 };
 
