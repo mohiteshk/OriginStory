@@ -3,6 +3,7 @@ import { CHAPTERS, getChapterById } from '../data/chapters';
 import { getKeepsakeById } from '../data/keepsakes';
 import { SaveManager } from '../state/SaveManager';
 import { SoundFX } from '../audio/SoundFX';
+import { tryUnlockAchievement } from '../ui/AchievementToast';
 
 export interface PhotoRevealData {
   chapterId: string;
@@ -34,6 +35,23 @@ export class PhotoRevealScene extends Phaser.Scene {
       rankLabel,
       Boolean(data?.usedAltEnding)
     );
+
+    const clearedInPro = SaveManager.isProMode();
+    if (clearedInPro) {
+      SaveManager.markProChapterCompleted(chapter.id);
+      tryUnlockAchievement(this, 'meta_pro_chapter');
+      if (SaveManager.getProCompletedCount() >= CHAPTERS.length) {
+        tryUnlockAchievement(this, 'meta_pro_all');
+      }
+    }
+    tryUnlockAchievement(this, 'meta_first_chapter');
+    const allThreeStars = CHAPTERS.every((c) => SaveManager.getChapterBest(c.id)?.stars === 3);
+    if (allThreeStars) tryUnlockAchievement(this, 'meta_all_three_stars');
+    const allBothEndings = CHAPTERS.every((c) => {
+      const seen = SaveManager.getChapterBest(c.id)?.endingsSeen ?? [];
+      return seen.includes('main') && seen.includes('alt');
+    });
+    if (allBothEndings) tryUnlockAchievement(this, 'meta_all_alt_endings');
 
     SoundFX.cameraShutter();
     this.time.delayedCall(200, () => SoundFX.chime());
@@ -88,12 +106,13 @@ export class PhotoRevealScene extends Phaser.Scene {
     });
 
     // Right: Memory note + Keepsake Unlocked card + Actions
+    const proTag = clearedInPro ? ' [PRO ✓]' : '';
     this.add
-      .text(468, 42, `CHAPTER ${chapter.number} COMPLETE!`, {
+      .text(468, 42, `CHAPTER ${chapter.number} COMPLETE!${proTag}`, {
         fontFamily: 'Courier New, monospace',
         fontSize: '15px',
         fontStyle: 'bold',
-        color: '#f4d58d'
+        color: clearedInPro ? '#fbbf24' : '#f4d58d'
       })
       .setOrigin(0.5);
 

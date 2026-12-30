@@ -8,6 +8,7 @@ export const JUMP_FRAME_WIDTH = 64;
 export const JUMP_FRAME_HEIGHT = 64;
 export const FLEX_FRAME_WIDTH = 64;
 export const FLEX_FRAME_HEIGHT = 64;
+export const WATERFALL_ACTION_FRAME_SIZE = 64;
 
 const DIR_ROW: Record<WalkDir, number> = {
   down: 0,
@@ -149,5 +150,80 @@ export function registerFlexAnimations(scene: Phaser.Scene, sheetKey = 'me_flex'
       frameRate: 6,
       repeat: -1
     });
+  }
+}
+
+export function registerWaterfallActionAnimations(scene: Phaser.Scene): void {
+  if (scene.textures.exists('me_waterfall_actions')) {
+    const createSingle = (key: string, frame: number) => {
+      if (!scene.anims.exists(key)) {
+        scene.anims.create({
+          key,
+          frames: [{ key: 'me_waterfall_actions', frame }],
+          frameRate: 1,
+          repeat: 0
+        });
+      }
+    };
+    createSingle('me_wf_ready', 0);
+    createSingle('me_wf_scoop', 1);
+    createSingle('me_wf_charge', 2);
+    createSingle('me_wf_throw', 3);
+  }
+
+  if (scene.textures.exists('gf_waterfall_block')) {
+    const variants: Array<{ name: string; windup: number; impact: number }> = [
+      { name: 'kick', windup: 0, impact: 4 },
+      { name: 'punch', windup: 1, impact: 5 },
+      { name: 'kiss', windup: 2, impact: 6 },
+      { name: 'dodge', windup: 3, impact: 7 }
+    ];
+    for (const v of variants) {
+      const key = `gf_wf_block_${v.name}`;
+      if (!scene.anims.exists(key)) {
+        scene.anims.create({
+          key,
+          frames: [
+            { key: 'gf_waterfall_block', frame: v.windup },
+            { key: 'gf_waterfall_block', frame: v.impact }
+          ],
+          frameRate: 6,
+          repeat: 0
+        });
+      }
+    }
+  }
+
+  if (scene.textures.exists('gf_waterfall_selfie')) {
+    const createSelfie = (key: string, frame: number) => {
+      if (!scene.anims.exists(key)) {
+        scene.anims.create({
+          key,
+          frames: [{ key: 'gf_waterfall_selfie', frame }],
+          frameRate: 1,
+          repeat: 0
+        });
+      }
+    };
+    createSelfie('gf_wf_selfie_walk', 0);
+    createSelfie('gf_wf_selfie_pose', 1);
+    createSelfie('gf_wf_selfie_flash', 2);
+    createSelfie('gf_wf_terrified', 3);
+  }
+
+  if (scene.textures.exists('me_climb_slip')) {
+    const createSlip = (key: string, frame: number) => {
+      if (!scene.anims.exists(key)) {
+        scene.anims.create({
+          key,
+          frames: [{ key: 'me_climb_slip', frame }],
+          frameRate: 1,
+          repeat: 0
+        });
+      }
+    };
+    createSlip('me_slip_skid', 0);
+    createSlip('me_slip_flail', 1);
+    createSlip('me_slip_embarrassed', 2);
   }
 }

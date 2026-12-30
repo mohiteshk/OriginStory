@@ -4,6 +4,9 @@ import { DialogueSystem, type DialogueLine } from '../ui/DialogueSystem';
 import { createChapterHeader } from '../ui/ChapterHeader';
 import { SoundFX } from '../audio/SoundFX';
 import { ActivityGuard } from '../game/activityGuard';
+import { SaveManager } from '../state/SaveManager';
+import { tryUnlockAchievement } from '../ui/AchievementToast';
+import { showMiniGameFailModal } from '../ui/MiniGameFailModal';
 import {
   CH4_DEBRIEF,
   CH4_ENEMY_THOUGHTS,
@@ -643,6 +646,9 @@ export class Chapter4BusScene extends Phaser.Scene {
     this.activityGuard.markAction(this.time.now, 1);
 
     const opt = this.activeChatPrompt.options[idx];
+    if (this.chatIndex === 1 && idx === 0 && opt.label.includes('hate horror')) {
+      tryUnlockAchievement(this, 'ch4_ghost_honesty');
+    }
     this.vibeMeter = Phaser.Math.Clamp(this.vibeMeter + opt.vibeDelta, 0, 100);
     this.bossAnxiety = Phaser.Math.Clamp(this.bossAnxiety + opt.anxietyDelta, 0, 100);
     this.playerCourage = Phaser.Math.Clamp(this.playerCourage + opt.courageDelta, 5, 100);
@@ -673,9 +679,24 @@ export class Chapter4BusScene extends Phaser.Scene {
     this.playerCourage -= dmg;
 
     if (this.playerCourage <= 0) {
+      if (SaveManager.isProMode()) {
+        this.playerCourage = 0;
+        this.updateMeters();
+        this.busy = true;
+        this.controls.hide();
+        showMiniGameFailModal(this, {
+          title: 'Overthinking Won!',
+          reason: 'Those sleeper-bus ghost stories drained your Courage to 0.',
+          statText: `Vibe: ${this.vibeMeter}% | Turn ${this.turnCount}`,
+          onRetry: () => this.scene.restart(),
+          onSwitchToStory: () => this.scene.restart()
+        });
+        return;
+      }
       this.playerCourage = 10;
       this.usedPanicConfidence = true;
       this.marathahalliUnlocked = true;
+      tryUnlockAchievement(this, 'ch4_panic_conf');
       this.battleLog.setText(`Overthinking: ${atk}\nPANIC-CONFIDENCE KICKED IN! Courage holds at 10!`);
     } else {
       this.battleLog.setText(`Overthinking (-${dmg} Courage):\n${atk}`);
@@ -734,6 +755,12 @@ export class Chapter4BusScene extends Phaser.Scene {
           this.cameras.main.fadeIn(320, 240, 236, 220);
 
           const score = 150 + this.vibeMeter * 2 + this.playerCourage;
+          if (!this.usedPanicConfidence && this.vibeMeter >= 85) {
+            tryUnlockAchievement(this, 'ch4_max_vibe');
+          }
+          if (this.playerCourage >= 80) {
+            tryUnlockAchievement(this, 'ch4_no_chudail');
+          }
           const stars: 1 | 2 | 3 =
             !this.usedPanicConfidence && this.vibeMeter >= 65 ? 3 : this.vibeMeter >= 35 ? 2 : 1;
           const rankLabel =

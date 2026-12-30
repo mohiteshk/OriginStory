@@ -7,10 +7,16 @@ export interface ChapterBestRecord {
   endingsSeen: Array<'main' | 'alt'>;
 }
 
+export type GameMode = 'story' | 'pro';
+
 export interface SaveData {
   unlockedChapters: string[];
   completedChapters: string[];
+  proCompletedChapters: string[];
   unlockedKeepsakes: string[];
+  unlockedAchievements: string[];
+  achievementCounters: Record<string, number>;
+  gameMode: GameMode;
   devUnlockAll: boolean;
   muted: boolean;
   gyroEnabled: boolean;
@@ -23,7 +29,11 @@ function createDefaultSave(): SaveData {
   return {
     unlockedChapters: ['ch1'],
     completedChapters: [],
+    proCompletedChapters: [],
     unlockedKeepsakes: [],
+    unlockedAchievements: [],
+    achievementCounters: {},
+    gameMode: 'story',
     devUnlockAll: false,
     muted: false,
     gyroEnabled: true,
@@ -50,7 +60,14 @@ class SaveManagerImpl {
             ? parsed.unlockedChapters
             : def.unlockedChapters,
         completedChapters: Array.isArray(parsed.completedChapters) ? parsed.completedChapters : [],
+        proCompletedChapters: Array.isArray(parsed.proCompletedChapters) ? parsed.proCompletedChapters : [],
         unlockedKeepsakes: Array.isArray(parsed.unlockedKeepsakes) ? parsed.unlockedKeepsakes : [],
+        unlockedAchievements: Array.isArray(parsed.unlockedAchievements) ? parsed.unlockedAchievements : [],
+        achievementCounters:
+          parsed.achievementCounters && typeof parsed.achievementCounters === 'object'
+            ? parsed.achievementCounters
+            : {},
+        gameMode: parsed.gameMode === 'pro' ? 'pro' : 'story',
         devUnlockAll: Boolean(parsed.devUnlockAll),
         muted: Boolean(parsed.muted),
         gyroEnabled: parsed.gyroEnabled !== undefined ? Boolean(parsed.gyroEnabled) : true,
@@ -77,6 +94,70 @@ class SaveManagerImpl {
 
   public isChapterCompleted(chapterId: string): boolean {
     return this.data.completedChapters.includes(chapterId);
+  }
+
+  public isProChapterCompleted(chapterId: string): boolean {
+    return this.data.proCompletedChapters.includes(chapterId);
+  }
+
+  public markProChapterCompleted(chapterId: string): boolean {
+    if (this.data.proCompletedChapters.includes(chapterId)) return false;
+    this.data.proCompletedChapters.push(chapterId);
+    this.persist();
+    return true;
+  }
+
+  public getGameMode(): GameMode {
+    return this.data.gameMode;
+  }
+
+  public isProMode(): boolean {
+    return this.data.gameMode === 'pro';
+  }
+
+  public setGameMode(mode: GameMode): void {
+    this.data.gameMode = mode;
+    this.persist();
+  }
+
+  public toggleGameMode(): GameMode {
+    this.data.gameMode = this.data.gameMode === 'pro' ? 'story' : 'pro';
+    this.persist();
+    return this.data.gameMode;
+  }
+
+  public isAchievementUnlocked(achievementId: string): boolean {
+    return this.data.unlockedAchievements.includes(achievementId);
+  }
+
+  public unlockAchievement(achievementId: string): boolean {
+    if (this.data.unlockedAchievements.includes(achievementId)) return false;
+    this.data.unlockedAchievements.push(achievementId);
+    this.persist();
+    return true;
+  }
+
+  public getUnlockedAchievementCount(): number {
+    return this.data.unlockedAchievements.length;
+  }
+
+  public getAchievementCounter(key: string): number {
+    return this.data.achievementCounters[key] ?? 0;
+  }
+
+  public setAchievementBit(key: string, bitMask: number): number {
+    const next = (this.data.achievementCounters[key] ?? 0) | bitMask;
+    this.data.achievementCounters[key] = next;
+    this.persist();
+    return next;
+  }
+
+  public getCompletedChapterCount(): number {
+    return this.data.completedChapters.length;
+  }
+
+  public getProCompletedCount(): number {
+    return this.data.proCompletedChapters.length;
   }
 
   public isKeepsakeUnlocked(keepsakeId: string): boolean {

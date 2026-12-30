@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { tryUnlockAchievement } from '../ui/AchievementToast';
 
 export type ZoneKind = 'walkable' | 'dry_boulder' | 'water' | 'trigger';
 
@@ -188,6 +189,9 @@ export class ZoneDebugOverlay {
     this.coordText.setVisible(visible);
     for (const lbl of this.labels) {
       lbl.setVisible(visible);
+    }
+    if (visible) {
+      tryUnlockAchievement(this.scene, 'meta_debug_peek');
     }
   }
 

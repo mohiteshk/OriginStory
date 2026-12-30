@@ -28,10 +28,11 @@ npm run preview      # Preview built dist/ over LAN (--host)
 
 ## Core Design & Architectural Rules
 
-1. **Cozy Progression & Active-Play Guard (Zero Hard Fail States, Zero Passive Completion):**
-   - Mini-games never end in a "Game Over" screen. Poor performance or missed QTEs still progress the story using alternate funny dialogue and `usedAltEnding` notes in `PhotoRevealScene`.
+1. **Cozy Story Mode, Optional Pro Mode & Active-Play Guard:**
+   - **Story Mode (default):** Mini-games never end in a "Game Over" screen. Poor performance or missed QTEs still progress the story using alternate funny dialogue and `usedAltEnding` notes in `PhotoRevealScene`.
+   - **Pro Mode (toggleable in `ScrapbookMenuScene`):** Enables selective retryable failure conditions via `src/ui/MiniGameFailModal.ts` (Ch.1: 3 rock hits / `<100` pts; Ch.3B climb: 3 grip stamina; Ch.3E shower: `10/10` spots before `0L`; Ch.4 RPG: `Courage <= 0`; Ch.5: 3 bombs or `<60` TIX in shooter, `<6` pins in bowling, Wave 1 clear in ball toss). Ch.2 Carrom adds an optional `REMATCH` prompt on loss; Ch.3A Splash Duel stays untimed; Ch.3C Cliff Dive stays no-hard-fail. Chapters cleared in Pro Mode earn a `PRO ✓` badge.
    - **Anti-Idle Guard (`src/game/activityGuard.ts`):** Timed mini-games must never auto-complete when the player sits idle. Require minimum player engagement before advancing and trigger non-repeating idle banter via `DialogueSystem.showBanter` when inactive.
-   - Chapter completion, personal best scores, 1–3 ★ ratings, ranks, unlocked keepsakes, and `gyroEnabled` preference persist via `SaveManager` (`localStorage` key `gokarna_scrapbook_save_v1`).
+   - Chapter completion, personal best scores, 1–3 ★ ratings, ranks, unlocked keepsakes, `gameMode`, `proCompletedChapters`, `unlockedAchievements`, `achievementCounters`, and `gyroEnabled` preference persist via `SaveManager` (`localStorage` key `gokarna_scrapbook_save_v1`).
 
 2. **1080p Camera Scaling Over a `640x360` Logical World (Important):**
    - `src/main.ts` defines `WORLD_WIDTH = 640`, `WORLD_HEIGHT = 360`, and `HD_SCALE = 3` (`1920x1080` canvas) with `Phaser.Scale.NONE` and `autoCenter: Phaser.Scale.NO_CENTER`.
@@ -92,6 +93,7 @@ npm run preview      # Preview built dist/ over LAN (--host)
   - `public/assets/sprites/(me_walk|gf_walk|me_walk_shirtless|me_walk_arcade|gf_walk_arcade).png` → spritesheet (`48x64` frames)
   - `public/assets/sprites/me_jump.png` → spritesheet (`64x64` frames)
   - `public/assets/sprites/me_flex.png` → spritesheet (`64x64` frames)
+  - `public/assets/sprites/(me_waterfall_actions|gf_waterfall_block|gf_waterfall_selfie|me_climb_slip).png` → spritesheet (`64x64` frames)
   - `public/assets/props/<key>.png` → texture `<key>`
   - `public/assets/bg/<key>.png` → texture `<key>`
 - **Phaser Spritesheet Key Gotcha:** Never call `scene.textures.addSpriteSheet(targetKey, existingTexture, ...)` when `existingTexture.key !== targetKey`, because Phaser overwrites `key = source.key`. Create the canvas texture directly under `targetKey` or pass an `HTMLImageElement`/`HTMLCanvasElement`.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import sys
 import cv2
 import numpy as np
 from PIL import Image, ImageDraw
@@ -751,7 +752,141 @@ def build_verification_previews(
     print(f"[preview] saved {jump_gif.relative_to(ROOT)}")
 
 
+def process_grid_action_sheet(
+    src_path: Path,
+    dst_path: Path,
+    cols: int,
+    rows: int,
+    cell_w: int = 64,
+    cell_h: int = 64,
+    bottom_margin: int = 2,
+    preserve_pale_fx: bool = True,
+) -> np.ndarray:
+    """Process a uniform grid action spritesheet into clean cell_w x cell_h cells preserving detached FX."""
+    raw = np.array(Image.open(src_path).convert("RGBA"))
+    clean = chroma_key_and_despill(raw, preserve_pale_fx=preserve_pale_fx)
+    clean = strip_corner_sparkle_rgba(clean, patch_size=240)
+
+    # Secondary safety despill for any bright anti-aliased lime halo on detached sparkles
+    rgb = clean[:, :, :3].astype(np.int16)
+    alpha = clean[:, :, 3]
+    r, g, b = rgb[:, :, 0], rgb[:, :, 1], rgb[:, :, 2]
+    max_rb = np.maximum(r, b)
+    lime_halo = (alpha > 0) & (g > max_rb + 18) & (g > 150) & (max_rb < 210)
+    clean[:, :, 1][lime_halo] = np.clip(max_rb[lime_halo] + 10, 0, 255).astype(np.uint8)
+
+    img_h, img_w = clean.shape[:2]
+    raw_cell_w = img_w // cols
+    raw_cell_h = img_h // rows
+
+    cropped_cells: list[list[np.ndarray]] = []
+    max_bw = 1
+    max_bh = 1
+
+    for row in range(rows):
+        row_cells: list[np.ndarray] = []
+        for col in range(cols):
+            y1, y2 = row * raw_cell_h, (row + 1) * raw_cell_h
+            x1, x2 = col * raw_cell_w, (col + 1) * raw_cell_w
+            cell = clean[y1:y2, x1:x2].copy()
+
+            # Drop only tiny stray noise specks (<10 px) so water droplets, hearts, glints & sweatdrops remain
+            fg = (cell[:, :, 3] > 0).astype(np.uint8)
+            num, labels, stats, _ = cv2.connectedComponentsWithStats(fg)
+            keep = np.zeros_like(fg, dtype=bool)
+            for i in range(1, num):
+                if stats[i, cv2.CC_STAT_AREA] >= 10:
+                    keep |= labels == i
+            cell[~keep, 3] = 0
+
+            ys, xs = np.where(cell[:, :, 3] > 0)
+            if len(ys) == 0:
+                raise RuntimeError(f"Empty frame ({row}, {col}) in {src_path}")
+            cropped = cell[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1]
+            max_bw = max(max_bw, cropped.shape[1])
+            max_bh = max(max_bh, cropped.shape[0])
+            row_cells.append(cropped)
+        cropped_cells.append(row_cells)
+
+    # Uniform scale across the whole sheet so character size never pops between frames
+    fit_w = cell_w - 4
+    fit_h = cell_h - bottom_margin - 2
+    scale = min(fit_w / max_bw, fit_h / max_bh)
+
+    sheet = np.zeros((rows * cell_h, cols * cell_w, 4), dtype=np.uint8)
+    baseline_y = cell_h - bottom_margin
+
+    for row in range(rows):
+        for col in range(cols):
+            cropped = cropped_cells[row][col]
+            nw = max(1, min(cell_w - 2, int(round(cropped.shape[1] * scale))))
+            nh = max(1, min(cell_h - 2, int(round(cropped.shape[0] * scale))))
+            resized = cv2.resize(cropped, (nw, nh), interpolation=cv2.INTER_NEAREST)
+
+            paste_x = col * cell_w + (cell_w - nw) // 2
+            paste_y = row * cell_h + max(1, baseline_y - nh)
+            sheet[paste_y : paste_y + nh, paste_x : paste_x + nw] = resized
+
+    dst_path.parent.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(sheet, mode="RGBA").save(dst_path)
+    print(f"[sprite] saved {dst_path.relative_to(ROOT)} ({sheet.shape[1]}x{sheet.shape[0]}, {cols}x{rows}, scale={scale:.4f})")
+    return sheet
+
+
+def process_waterfall_action_sheets() -> None:
+    """Process the 4 Chapter 3 Waterfall action sheets and write a verification contact sheet."""
+    specs = [
+        ("me_waterfall_actions_raw.png", "me_waterfall_actions.png", 4, 1),
+        ("gf_waterfall_block_raw.png", "gf_waterfall_block.png", 4, 2),
+        ("gf_waterfall_selfie_raw.png", "gf_waterfall_selfie.png", 4, 1),
+        ("me_climb_slip_raw.png", "me_climb_slip.png", 3, 1),
+    ]
+    results: list[tuple[str, np.ndarray, int, int]] = []
+    for raw_name, out_name, cols, rows in specs:
+        src = RAW_DIR / raw_name
+        dst = OUT_SPRITES_DIR / out_name
+        if not src.exists():
+            print(f"[skip] missing {src.relative_to(ROOT)}")
+            continue
+        sheet = process_grid_action_sheet(src, dst, cols, rows)
+        results.append((out_name, sheet, cols, rows))
+
+    if not results:
+        return
+
+    # Build 3x zoomed contact sheet on dark checkerboard/slate so white FX & transparency edges stand out
+    zoom = 3
+    pad = 12
+    canvas_w = max(cols * 64 * zoom for _, _, cols, _ in results) + pad * 2
+    canvas_h = sum(rows * 64 * zoom + 28 for _, _, _, rows in results) + pad
+    preview = Image.new("RGBA", (canvas_w, canvas_h), (24, 24, 42, 255))
+    draw = ImageDraw.Draw(preview)
+
+    y = pad
+    for name, sheet, cols, rows in results:
+        draw.text((pad, y), f"{name} ({cols}x{rows})", fill=(253, 224, 71, 255))
+        y += 18
+        for r in range(rows):
+            for c in range(cols):
+                x = pad + c * 64 * zoom
+                ry = y + r * 64 * zoom
+                bg_col = (44, 52, 74, 255) if (r + c) % 2 == 0 else (34, 40, 60, 255)
+                draw.rectangle([x, ry, x + 64 * zoom - 1, ry + 64 * zoom - 1], fill=bg_col, outline=(100, 116, 139, 180))
+                cell = sheet[r * 64 : (r + 1) * 64, c * 64 : (c + 1) * 64]
+                cell_img = Image.fromarray(cell, mode="RGBA").resize((64 * zoom, 64 * zoom), Image.Resampling.NEAREST)
+                preview.alpha_composite(cell_img, (x, ry))
+        y += rows * 64 * zoom + 10
+
+    SCRIPTS_DIR.mkdir(parents=True, exist_ok=True)
+    out_preview = SCRIPTS_DIR / "preview_ch3_waterfall.png"
+    preview.convert("RGB").save(out_preview)
+    print(f"[preview] saved {out_preview.relative_to(ROOT)}")
+
+
 def main() -> None:
+    if "--waterfall-only" in sys.argv:
+        process_waterfall_action_sheets()
+        return
     me_sheet = process_walk_sheet(RAW_DIR / "me_walk_sprite.png", OUT_SPRITES_DIR / "me_walk.png", "me_walk")
     gf_sheet = process_walk_sheet(RAW_DIR / "her_walk_sprite.png", OUT_SPRITES_DIR / "gf_walk.png", "gf_walk")
     me_shirtless_sheet = process_walk_sheet(
@@ -840,6 +975,7 @@ def main() -> None:
     process_carrom_pieces()
     process_gokarna_bus()
     process_backgrounds()
+    process_waterfall_action_sheets()
 
     build_verification_previews(
         me_sheet,
