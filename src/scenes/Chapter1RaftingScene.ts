@@ -16,6 +16,9 @@ import {
 import { getIdleFrame } from '../textures/CharacterAnimations';
 import { MotionControls } from '../input/MotionControls';
 import { ActivityGuard } from '../game/activityGuard';
+import { SaveManager } from '../state/SaveManager';
+import { tryUnlockAchievement } from '../ui/AchievementToast';
+import { showMiniGameFailModal } from '../ui/MiniGameFailModal';
 
 interface RiverItem {
   sprite: Phaser.GameObjects.Image | Phaser.GameObjects.Arc;
@@ -76,6 +79,9 @@ export class Chapter1RaftingScene extends Phaser.Scene {
   private fearMeter = 0;
   private lastFearChangeAt = -10000;
   private rockHits = 0;
+  private closeCalls = 0;
+  private usedGyro = false;
+  private failModalOpen = false;
   private spawnTimer = 0;
   private dashBoost = 0;
   private raftVx = 0;
@@ -115,6 +121,9 @@ export class Chapter1RaftingScene extends Phaser.Scene {
     this.fearMeter = 0;
     this.lastFearChangeAt = -10000;
     this.rockHits = 0;
+    this.closeCalls = 0;
+    this.usedGyro = false;
+    this.failModalOpen = false;
     this.spawnTimer = 0;
     this.dashBoost = 0;
     this.raftVx = 0;
@@ -503,6 +512,7 @@ export class Chapter1RaftingScene extends Phaser.Scene {
     // Raft steering (Touch/Keys + Default-ON Gyro tilt)
     const vec = this.controls.getVector();
     const tilt = this.motion.getTiltVector();
+    if (Math.abs(tilt.x) > 0.18 || Math.abs(tilt.y) > 0.18) this.usedGyro = true;
     const steerX = Phaser.Math.Clamp(vec.x + tilt.x * 1.15, -1, 1);
     const steerY = Phaser.Math.Clamp(vec.y + tilt.y * 0.75, -1, 1);
     if (Math.abs(vec.x) > 0.15 || Math.abs(vec.y) > 0.15 || Math.abs(tilt.x) > 0.18) {
@@ -552,6 +562,7 @@ export class Chapter1RaftingScene extends Phaser.Scene {
             this.score += bonus;
             this.soakCount++;
             this.addFear(0.9);
+            tryUnlockAchievement(this, 'ch1_zorb_wave');
             SoundFX.chime();
             this.spawnSplashBurst(item.sprite.x, item.sprite.y, 6, 1.3);
             this.spawnFloatingScore(item.sprite.x, item.sprite.y, 'ZORB RAPID! +50', '#fde047');
@@ -560,6 +571,7 @@ export class Chapter1RaftingScene extends Phaser.Scene {
             this.streak++;
             this.maxStreak = Math.max(this.maxStreak, this.streak);
             const mult = this.streak >= 5 ? 3 : this.streak >= 3 ? 2 : 1;
+            if (mult === 3) tryUnlockAchievement(this, 'ch1_max_multiplier');
             const pts = (item.kind === 'waterfall' ? 35 : 15) * mult;
             this.score += pts;
             this.soakCount++;
@@ -598,6 +610,19 @@ export class Chapter1RaftingScene extends Phaser.Scene {
             this.showCheerLine('Just a minor river speedbump!');
             this.cameras.main.shake(140, 0.008);
             this.triggerMidgameBanter('dodge');
+            if (SaveManager.isProMode() && this.rockHits >= 3 && !this.failModalOpen) {
+              this.playing = false;
+              this.failModalOpen = true;
+              this.controls.hide();
+              showMiniGameFailModal(this, {
+                title: 'Raft Deflated!',
+                reason: '3 river boulders later, the front chamber gave up on your steering.',
+                statText: `Score: ${this.score} pts | Rocks Hit: ${this.rockHits}/3`,
+                onRetry: () => this.scene.restart(),
+                onSwitchToStory: () => this.scene.restart()
+              });
+              return;
+            }
           }
         } else if (
           item.kind === 'rock' &&
@@ -606,6 +631,8 @@ export class Chapter1RaftingScene extends Phaser.Scene {
           dist < 52
         ) {
           item.closeCalled = true;
+          this.closeCalls++;
+          if (this.closeCalls >= 3) tryUnlockAchievement(this, 'ch1_close_call_ace');
           this.score += 10;
           SoundFX.tap();
           this.spawnFloatingScore(this.raft.x, this.raft.y - 24, 'CLOSE CALL! +10', '#86efac');
@@ -634,6 +661,17 @@ export class Chapter1RaftingScene extends Phaser.Scene {
       if (!this.activityGuard.hasEngaged(2)) {
         this.timeLeft = 2.0;
         this.setHeaderStatus('STEER OR PADDLE FIRST! | PTS ' + this.score);
+      } else if (SaveManager.isProMode() && this.score < 100 && !this.failModalOpen) {
+        this.playing = false;
+        this.failModalOpen = true;
+        this.controls.hide();
+        showMiniGameFailModal(this, {
+          title: 'Whirlpool Stall!',
+          reason: 'Pro Mode needs at least 100 points before the waterfall drop.',
+          statText: `Score: ${this.score}/100 pts | Rocks: ${this.rockHits}`,
+          onRetry: () => this.scene.restart(),
+          onSwitchToStory: () => this.scene.restart()
+        });
       } else {
         this.startChatReview();
       }
@@ -841,6 +879,10 @@ export class Chapter1RaftingScene extends Phaser.Scene {
     this.gfFrame.setVisible(false).setAlpha(0).setPosition(this.gfFrameBase.x, this.gfFrameBase.y);
 
     const usedAlt = this.score < 90;
+    if (this.rockHits === 0) tryUnlockAchievement(this, 'ch1_rock_free');
+    if (this.rockHits >= 3 && usedAlt) tryUnlockAchievement(this, 'ch1_boulder_magnet');
+    if (this.fearLevel >= 4) tryUnlockAchievement(this, 'ch1_full_panic');
+    if (SaveManager.isGyroEnabled() && this.usedGyro) tryUnlockAchievement(this, 'meta_gyro_player');
     const stars: 1 | 2 | 3 = this.score >= 220 ? 3 : this.score >= 100 ? 2 : 1;
     const rankLabel =
       stars === 3 ? 'Supreme Water-Type' : stars === 2 ? 'Rapid Wrangler' : 'Bouncy Rafter';

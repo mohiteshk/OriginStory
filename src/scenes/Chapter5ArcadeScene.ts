@@ -5,6 +5,9 @@ import { createChapterHeader } from '../ui/ChapterHeader';
 import { SoundFX } from '../audio/SoundFX';
 import { MotionControls } from '../input/MotionControls';
 import { ActivityGuard } from '../game/activityGuard';
+import { SaveManager } from '../state/SaveManager';
+import { tryUnlockAchievement } from '../ui/AchievementToast';
+import { showMiniGameFailModal } from '../ui/MiniGameFailModal';
 import {
   isBowlingSettled,
   stepBowlingPhysics,
@@ -84,6 +87,8 @@ export class Chapter5ArcadeScene extends Phaser.Scene {
   private crosshair!: Phaser.GameObjects.Image;
   private shooterStreak = 0;
   private shooterShots = 0;
+  private shooterBombs = 0;
+  private shooterStartTickets = 0;
   private monsterSpawnTimer = 0;
 
   // Game 2: Mini Bowling (3 x 2-Ball Frames + Real 2D Physics + Gyro Nudge)
@@ -108,6 +113,7 @@ export class Chapter5ArcadeScene extends Phaser.Scene {
   private bowlingFrame = 1;
   private bowlingBallInFrame = 1;
   private bowlingFrameHits = 0;
+  private bowlingTotalPins = 0;
   private readonly totalBowlingFrames = 3;
 
   // Game 3: Ball Toss (Smash Hit-style Swipe + 3D Depth + Pyramid Collapse)
@@ -395,6 +401,8 @@ export class Chapter5ArcadeScene extends Phaser.Scene {
     this.monsters = [];
     this.shooterStreak = 0;
     this.shooterShots = 0;
+    this.shooterBombs = 0;
+    this.shooterStartTickets = this.tickets;
     this.monsterSpawnTimer = 0.15;
     this.activityGuard.reset(this.time.now);
 
@@ -448,14 +456,31 @@ export class Chapter5ArcadeScene extends Phaser.Scene {
 
     if (entry.kind === 'red') {
       this.shooterStreak = 0;
+      this.shooterBombs++;
+      tryUnlockAchievement(this, 'ch5_bomb_magnet');
       SoundFX.hurt();
       this.cameras.main.flash(180, 239, 68, 68);
       this.cameras.main.shake(150, 0.008);
       this.addTickets(-15, entry.sprite.x, entry.sprite.y - 12, 'BOMB! -15 TIX', '#fca5a5');
       this.dialogue.showBanter(CH5_BANTER.redMonster, 2000);
+      if (SaveManager.isProMode() && this.shooterBombs >= 3) {
+        this.stage = 'done';
+        this.controls.hide();
+        showMiniGameFailModal(this, {
+          title: 'Machine Locked Out!',
+          reason: '3 red bombs tripped the arcade fuse. Retry Monster Shooter cleanly!',
+          statText: `Bombs Hit: ${this.shooterBombs}/3`,
+          onRetry: () => {
+            this.tickets = this.shooterStartTickets;
+            this.startMonsterShooter();
+          },
+          onSwitchToStory: () => this.startMonsterShooter()
+        });
+      }
       return;
     }
 
+    if (entry.kind === 'gold') tryUnlockAchievement(this, 'ch5_gold_hunter');
     this.shooterStreak++;
     SoundFX.clack();
     const mult = this.shooterStreak >= 5 ? 2 : 1;
@@ -478,6 +503,7 @@ export class Chapter5ArcadeScene extends Phaser.Scene {
     this.stage = 'bowling';
     this.bowlingRolling = false;
     this.bowlingStartX = 320;
+    this.bowlingTotalPins = 0;
     this.bowlingAngle = 0;
     this.bowlingDir = 1;
     this.bowlingFrame = 1;
@@ -602,6 +628,7 @@ export class Chapter5ArcadeScene extends Phaser.Scene {
     this.bowlingRolling = false;
     const hitThisRoll = this.bowlingPins.filter((p) => p.state.knocked).length - this.bowlingFrameHits;
     this.bowlingFrameHits += Math.max(0, hitThisRoll);
+    this.bowlingTotalPins += Math.max(0, hitThisRoll);
 
     // Hide pins that tumbled this roll
     for (const p of this.bowlingPins) {
@@ -614,6 +641,7 @@ export class Chapter5ArcadeScene extends Phaser.Scene {
     const standingLeft = this.bowlingPins.filter((p) => p.state.standing).length;
     if (standingLeft === 0) {
       const isStrike = this.bowlingBallInFrame === 1;
+      if (isStrike) tryUnlockAchievement(this, 'ch5_first_strike');
       const bonus = isStrike ? 50 : 30;
       const pts = Math.max(1, hitThisRoll) * 12 + bonus;
       SoundFX.pocket();
@@ -625,6 +653,7 @@ export class Chapter5ArcadeScene extends Phaser.Scene {
       this.addTickets(hitThisRoll * 12, 320, 128, `+${hitThisRoll * 12} TIX`, '#86efac');
       this.advanceBowlingFrame(false);
     } else {
+      tryUnlockAchievement(this, 'ch5_gutter_pity');
       SoundFX.bump();
       this.addTickets(5, 320, 128, 'GUTTER! +5 PITY', '#fca5a5');
       this.dialogue.showBanter(CH5_BANTER.gutter, 2000);
@@ -637,6 +666,23 @@ export class Chapter5ArcadeScene extends Phaser.Scene {
       if (this.stage !== 'bowling') return;
       if (frameCleared || this.bowlingBallInFrame === 2) {
         if (this.bowlingFrame >= this.totalBowlingFrames) {
+          if (SaveManager.isProMode() && this.bowlingTotalPins < 6) {
+            this.stage = 'done';
+            this.controls.hide();
+            showMiniGameFailModal(this, {
+              title: 'Alley Warmup Failed!',
+              reason: 'Pro Mode needs at least 6 total pins knocked down across the 3 frames.',
+              statText: `Pins Knocked: ${this.bowlingTotalPins}/6`,
+              onRetry: () => {
+                this.bowlingFrame = 1;
+                this.bowlingBallInFrame = 1;
+                this.bowlingFrameHits = 0;
+                this.startMiniBowling();
+              },
+              onSwitchToStory: () => this.enterArcadeFloor()
+            });
+            return;
+          }
           SoundFX.chime();
           this.enterArcadeFloor();
           return;
@@ -832,6 +878,7 @@ export class Chapter5ArcadeScene extends Phaser.Scene {
     this.gf.anims.play(`${this.gfAnimPrefix}_idle_up`, true);
 
     const highScore = this.tickets >= 260;
+    if (!highScore) tryUnlockAchievement(this, 'ch5_first_date_discount');
     const stars: 1 | 2 | 3 = this.tickets >= 340 ? 3 : this.tickets >= 200 ? 2 : 1;
     const rankLabel =
       stars === 3
@@ -977,6 +1024,20 @@ export class Chapter5ArcadeScene extends Phaser.Scene {
         if (this.shooterShots < 2) {
           this.stageTimer = 2.5;
           this.setHeaderStatus('ZAP MONSTERS FIRST!');
+        } else if (SaveManager.isProMode() && this.tickets - this.shooterStartTickets < 60) {
+          const earned = Math.max(0, this.tickets - this.shooterStartTickets);
+          this.stage = 'done';
+          this.controls.hide();
+          showMiniGameFailModal(this, {
+            title: 'Short on Tickets!',
+            reason: 'Pro Mode Monster Shooter needs at least +60 tickets in one round.',
+            statText: `Earned: +${earned}/60 TIX`,
+            onRetry: () => {
+              this.tickets = this.shooterStartTickets;
+              this.startMonsterShooter();
+            },
+            onSwitchToStory: () => this.enterArcadeFloor()
+          });
         } else {
           SoundFX.chime();
           this.enterArcadeFloor();
@@ -1103,6 +1164,7 @@ export class Chapter5ArcadeScene extends Phaser.Scene {
           gained += d.isGold ? 40 : 15;
           if (d.isGold) hasGold = true;
         }
+        if (hasGold) tryUnlockAchievement(this, 'ch5_gold_crash');
         this.addTickets(
           gained,
           this.tossState.x,
@@ -1138,6 +1200,18 @@ export class Chapter5ArcadeScene extends Phaser.Scene {
         this.spawnDollPyramid();
         this.refreshBallTossPrompt();
       } else if (!this.tossState.active && this.tossBallsLeft <= 0) {
+        if (SaveManager.isProMode() && this.tossWave <= 1) {
+          this.stage = 'done';
+          this.controls.hide();
+          showMiniGameFailModal(this, {
+            title: 'Pyramid Survived!',
+            reason: 'Pro Mode Ball Toss requires clearing Wave 1 before running out of balls.',
+            statText: `Wave Cleared: ${this.tossWave - 1}/1`,
+            onRetry: () => this.startBallToss(),
+            onSwitchToStory: () => this.enterArcadeFloor()
+          });
+          return;
+        }
         SoundFX.chime();
         this.enterArcadeFloor();
       }

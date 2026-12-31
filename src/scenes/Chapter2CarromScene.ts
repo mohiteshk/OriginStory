@@ -12,6 +12,8 @@ import {
   type CarromBody
 } from '../game/carromPhysics';
 import { ActivityGuard } from '../game/activityGuard';
+import { tryUnlockAchievement } from '../ui/AchievementToast';
+import { SaveManager } from '../state/SaveManager';
 
 const COINS_PER_SIDE = 5;
 const MAX_ROUNDS = 8;
@@ -1035,6 +1037,7 @@ export class Chapter2CarromScene extends Phaser.Scene {
   private handlePocketedBody(body: CarromBody): void {
     if (body.kind === 'striker') {
       this.scratchedThisShot = true;
+      if (this.activePlayer === 'me') tryUnlockAchievement(this, 'ch2_scratch_oops');
       SoundFX.bump();
       this.dialogue.showBanter(CH2_BANTER.scratch, 2200);
       this.spawnPocketText(body.pocketX ?? this.bx, body.pocketY ?? this.by, 'SCRATCH!', '#fca5a5');
@@ -1472,14 +1475,19 @@ export class Chapter2CarromScene extends Phaser.Scene {
       if (this.scratchedThisShot) {
         this.queenCoverPending = null;
         this.respawnQueenToCenter();
+        if (pending.owner === 'me') tryUnlockAchievement(this, 'ch2_queen_returned');
         this.spawnPocketText(this.bx, this.by - 10, 'SCRATCH! QUEEN RETURNED!', '#fca5a5');
         this.dialogue.showBanter(CH2_BANTER.queenReturned, 2200);
       } else if (pending.coveredThisShot) {
         this.queenCoverPending = null;
         this.queenOwner = pending.owner;
         this.queenBonusPending = true;
-        if (pending.owner === 'me') this.myScore += 2;
-        else this.gfScore += 2;
+        if (pending.owner === 'me') {
+          this.myScore += 2;
+          tryUnlockAchievement(this, 'ch2_queen_covered');
+        } else {
+          this.gfScore += 2;
+        }
         SoundFX.chime();
         this.spawnPocketText(this.bx, this.by - 12, 'QUEEN COVERED! +2', '#fde047');
         this.dialogue.showBanter(CH2_BANTER.queenCovered, 2300);
@@ -1488,6 +1496,7 @@ export class Chapter2CarromScene extends Phaser.Scene {
         // Cover shot failed -> return Queen to center!
         this.queenCoverPending = null;
         this.respawnQueenToCenter();
+        if (pending.owner === 'me') tryUnlockAchievement(this, 'ch2_queen_returned');
         SoundFX.bump();
         this.spawnPocketText(this.bx, this.by - 10, 'NO COVER! QUEEN BACK!', '#fca5a5');
         this.dialogue.showBanter(CH2_BANTER.queenReturned, 2200);
@@ -1552,6 +1561,10 @@ export class Chapter2CarromScene extends Phaser.Scene {
     this.cameras.main.setScroll(0, 0);
 
     const playerWon = this.myScore > this.gfScore;
+    if (playerWon) tryUnlockAchievement(this, 'ch2_beat_shark');
+    if (this.myDrunkLevel >= 3 && (playerWon || this.myScore >= 3)) {
+      tryUnlockAchievement(this, 'ch2_wasted_victory');
+    }
     void this.queenBonusPending;
     const score = this.myScore * 50 + (playerWon ? 100 : 25);
     const stars: 1 | 2 | 3 = playerWon ? 3 : this.myScore >= 3 ? 2 : 1;
@@ -1561,6 +1574,67 @@ export class Chapter2CarromScene extends Phaser.Scene {
         ? 'Wobbly Contender'
         : 'Humbled by the Shark';
     this.dialogue.showSequence(CH2_DEBRIEF, () => {
+      if (SaveManager.isProMode() && !playerWon) {
+        const c = this.add.container(0, 0).setDepth(920);
+        const veil = this.add.rectangle(320, 180, 640, 360, 0x0f172a, 0.7).setInteractive();
+        const box = this.add.rectangle(320, 180, 356, 168, 0x2b213a).setStrokeStyle(3, 0xfbbf24);
+        const h = this.add
+          .text(320, 130, 'THE SHARK PREVAILS!', {
+            fontFamily: 'Courier New, monospace',
+            fontSize: '14px',
+            fontStyle: 'bold',
+            color: '#fde047'
+          })
+          .setOrigin(0.5);
+        const sub = this.add
+          .text(320, 160, `${SPEAKER_ME} ${this.myScore} - ${this.gfScore} ${SPEAKER_GF}\nWant a rematch or keep the story rolling?`, {
+            fontFamily: 'Courier New, monospace',
+            fontSize: '10px',
+            color: '#fff6e5',
+            align: 'center'
+          })
+          .setOrigin(0.5);
+        const rematchBtn = this.add
+          .text(244, 218, '↻ REMATCH', {
+            fontFamily: 'Courier New, monospace',
+            fontSize: '11px',
+            fontStyle: 'bold',
+            color: '#1a1a2e',
+            backgroundColor: '#86efac',
+            padding: { x: 14, y: 7 }
+          })
+          .setOrigin(0.5)
+          .setInteractive({ useHandCursor: true });
+        rematchBtn.on('pointerdown', () => {
+          SoundFX.tap();
+          this.scene.restart();
+        });
+        const contBtn = this.add
+          .text(394, 218, 'CONTINUE →', {
+            fontFamily: 'Courier New, monospace',
+            fontSize: '11px',
+            fontStyle: 'bold',
+            color: '#fff6e5',
+            backgroundColor: '#e84a5f',
+            padding: { x: 14, y: 7 }
+          })
+          .setOrigin(0.5)
+          .setInteractive({ useHandCursor: true });
+        contBtn.on('pointerdown', () => {
+          SoundFX.tap();
+          c.destroy();
+          this.scene.start('PhotoRevealScene', {
+            chapterId: 'ch2',
+            usedAltEnding: playerWon,
+            score,
+            stars,
+            rankLabel,
+            summaryStat: `Carrom Final: ${SPEAKER_ME} ${this.myScore} - ${this.gfScore} ${SPEAKER_GF} (Beers: ${this.myDrunkLevel}/3)`
+          });
+        });
+        c.add([veil, box, h, sub, rematchBtn, contBtn]);
+        return;
+      }
       this.scene.start('PhotoRevealScene', {
         chapterId: 'ch2',
         usedAltEnding: playerWon,

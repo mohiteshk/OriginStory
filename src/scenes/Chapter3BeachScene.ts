@@ -5,6 +5,9 @@ import { createChapterHeader } from '../ui/ChapterHeader';
 import { SoundFX } from '../audio/SoundFX';
 import { MotionControls } from '../input/MotionControls';
 import { ActivityGuard } from '../game/activityGuard';
+import { SaveManager } from '../state/SaveManager';
+import { tryUnlockAchievement } from '../ui/AchievementToast';
+import { showMiniGameFailModal } from '../ui/MiniGameFailModal';
 import {
   CH3_BEACH_AFTER,
   CH3_BEACH_BANTER,
@@ -150,6 +153,8 @@ export class Chapter3BeachScene extends Phaser.Scene {
   private vistaContainer?: Phaser.GameObjects.Container;
   private vistaContinueHint?: Phaser.GameObjects.Text;
   private vistaInputArmAt = 0;
+  private vistaOpenedAt = 0;
+  private flexPeakHit = false;
 
   // Zone 2: Shallow surf Flex (real me_flex anim + pump meter) & Her POV
   private beachMarker!: Phaser.GameObjects.Arc;
@@ -401,6 +406,7 @@ export class Chapter3BeachScene extends Phaser.Scene {
     });
     c.add([frame, vistaImg, border, tag, this.vistaContinueHint]);
     this.vistaContainer = c;
+    this.vistaOpenedAt = this.time.now;
 
     this.tweens.add({ targets: c, alpha: 1, duration: 300 });
     this.tweens.add({
@@ -414,6 +420,9 @@ export class Chapter3BeachScene extends Phaser.Scene {
 
   private hideCliffBayVista(): void {
     if (!this.vistaContainer) return;
+    if (this.vistaOpenedAt > 0 && this.time.now - this.vistaOpenedAt >= 5000) {
+      tryUnlockAchievement(this, 'ch3_vista_savor');
+    }
     const target = this.vistaContainer;
     this.vistaContainer = undefined;
     this.tweens.add({
@@ -521,6 +530,7 @@ export class Chapter3BeachScene extends Phaser.Scene {
     }
 
     if (peakHit) {
+      this.flexPeakHit = true;
       const pop = this.add
         .text(this.player.x, this.player.y - 30, 'PEAK FLEX! +65', {
           fontFamily: 'Courier New, monospace',
@@ -564,6 +574,7 @@ export class Chapter3BeachScene extends Phaser.Scene {
 
     const cam = this.cameras.main;
     if (this.herPovOn) {
+      if (this.flexPeakHit) tryUnlockAchievement(this, 'ch3_peak_flex');
       this.povHudLabel.setVisible(true);
       this.povFallbackOverlay.setAlpha(0.32);
       if (cam.postFX) {
@@ -758,6 +769,12 @@ export class Chapter3BeachScene extends Phaser.Scene {
 
     this.waterLitres = 2.0;
     this.spotsRemaining = 10;
+    this.firedBottleTwoBanter = false;
+    this.firedHalfWaterBanter = false;
+    this.firedLowWaterBanter = false;
+    if (this.showerContainer) {
+      this.showerContainer.destroy();
+    }
 
     this.showerContainer = this.add.container(0, 0).setDepth(780);
     const dim = this.add.rectangle(320, 180, 640, 360, 0x0f172a, 0.74);
@@ -910,9 +927,29 @@ export class Chapter3BeachScene extends Phaser.Scene {
   }
 
   private finishChapter(allClean: boolean): void {
+    if (!allClean && SaveManager.isProMode()) {
+      this.beat = 'intro';
+      this.controls.hide();
+      this.dialogue.hideBanter();
+      showMiniGameFailModal(this, {
+        title: 'Out of Bisleri!',
+        reason: 'You ran dry with salty spots left. Pro Mode demands 10/10 spotless before the bus!',
+        statText: `${this.spotsRemaining} spots remaining | 0.00L left`,
+        onRetry: () => this.startShackShowerMiniGame(),
+        onSwitchToStory: () => this.startShackShowerMiniGame()
+      });
+      return;
+    }
+
     this.beat = 'outro';
     this.controls.hide();
     this.dialogue.hideBanter();
+
+    if (allClean && this.waterLitres >= 0.45) {
+      tryUnlockAchievement(this, 'ch3_bisleri_frugal');
+    } else if (!allClean) {
+      tryUnlockAchievement(this, 'ch3_salty_boarder');
+    }
 
     const wfScore = Number(this.registry.get('ch3WaterfallScore') ?? 180);
     const showerScore = (10 - this.spotsRemaining) * 25 + Math.round(this.waterLitres * 160);

@@ -5,6 +5,7 @@ import './style.css';
 import { BootScene } from './scenes/BootScene';
 import { ScrapbookMenuScene } from './scenes/ScrapbookMenuScene';
 import { KeepsakeBoxScene } from './scenes/KeepsakeBoxScene';
+import { AchievementsScene } from './scenes/AchievementsScene';
 import { PhotoRevealScene } from './scenes/PhotoRevealScene';
 import { PauseOverlayScene } from './scenes/PauseOverlayScene';
 import { Chapter1RaftingScene } from './scenes/Chapter1RaftingScene';
@@ -125,6 +126,7 @@ const config: Phaser.Types.Core.GameConfig = {
     BootScene,
     ScrapbookMenuScene,
     KeepsakeBoxScene,
+    AchievementsScene,
     PhotoRevealScene,
     Chapter1RaftingScene,
     Chapter2CarromScene,

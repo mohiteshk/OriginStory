@@ -9,8 +9,12 @@ import {
   registerCharacterWalkAnimations,
   registerFlexAnimations,
   registerJumpAnimations,
+  registerWaterfallActionAnimations,
   WALK_FRAME_HEIGHT,
-  WALK_FRAME_WIDTH
+  WALK_FRAME_WIDTH,
+  WATERFALL_ACTION_FRAME_SIZE,
+  WATERFALL_WIDE_FRAME_HEIGHT,
+  WATERFALL_WIDE_FRAME_WIDTH
 } from '../textures/CharacterAnimations';
 import { applyHdCamera } from '../main';
 
@@ -88,6 +92,28 @@ export class BootScene extends Phaser.Scene {
         continue;
       }
 
+      const wfWideMatch = rawAssetPath.match(
+        /\/assets\/sprites\/(me_waterfall_actions|gf_block_kick|gf_block_punch|gf_block_kiss|gf_block_dodge)\.(png|webp)$/i
+      );
+      if (wfWideMatch) {
+        this.load.spritesheet(wfWideMatch[1], assetPath, {
+          frameWidth: WATERFALL_WIDE_FRAME_WIDTH,
+          frameHeight: WATERFALL_WIDE_FRAME_HEIGHT
+        });
+        continue;
+      }
+
+      const wfActionMatch = rawAssetPath.match(
+        /\/assets\/sprites\/(gf_waterfall_walk_phone|gf_waterfall_selfie|me_climb_slip)\.(png|webp)$/i
+      );
+      if (wfActionMatch) {
+        this.load.spritesheet(wfActionMatch[1], assetPath, {
+          frameWidth: WATERFALL_ACTION_FRAME_SIZE,
+          frameHeight: WATERFALL_ACTION_FRAME_SIZE
+        });
+        continue;
+      }
+
       const propMatch = rawAssetPath.match(/\/assets\/props\/([^/]+)\.(png|jpe?g|webp)$/i);
       if (propMatch) {
         this.load.image(propMatch[1], assetPath);
@@ -117,6 +143,7 @@ export class BootScene extends Phaser.Scene {
     registerCharacterWalkAnimations(this, 'gf_walk_arcade', 'gf_arcade');
     registerJumpAnimations(this, 'me_jump');
     registerFlexAnimations(this, 'me_flex');
+    registerWaterfallActionAnimations(this);
 
     this.scene.start('ScrapbookMenuScene');
   }
