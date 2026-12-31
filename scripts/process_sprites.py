@@ -833,51 +833,320 @@ def process_grid_action_sheet(
     return sheet
 
 
+def _find_nonzero_runs(mask_1d: np.ndarray, min_len: int = 4) -> list[tuple[int, int]]:
+    runs: list[tuple[int, int]] = []
+    in_run = False
+    start = 0
+    for i, val in enumerate(mask_1d):
+        if val and not in_run:
+            in_run = True
+            start = i
+        elif not val and in_run:
+            if i - start >= min_len:
+                runs.append((start, i))
+            in_run = False
+    if in_run and len(mask_1d) - start >= min_len:
+        runs.append((start, len(mask_1d)))
+    return runs
+
+
+def _merge_runs_to_count(runs: list[tuple[int, int]], target_count: int) -> list[tuple[int, int]]:
+    out = list(runs)
+    while len(out) > target_count:
+        gaps = [out[i + 1][0] - out[i][1] for i in range(len(out) - 1)]
+        idx = int(np.argmin(gaps))
+        out[idx] = (out[idx][0], out[idx + 1][1])
+        out.pop(idx + 1)
+    return out
+
+
+def _clean_waterfall_green_bg(rgba: np.ndarray) -> np.ndarray:
+    """Clean JPEG-tolerant pure #00FF00 chroma key preserving white/cyan/yellow/pink pixel FX."""
+    rgb = rgba[:, :, :3]
+    hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
+    h, s, v = hsv[:, :, 0], hsv[:, :, 1], hsv[:, :, 2]
+    r = rgb[:, :, 0].astype(np.int16)
+    g = rgb[:, :, 1].astype(np.int16)
+    b = rgb[:, :, 2].astype(np.int16)
+    max_rb = np.maximum(r, b)
+    green_excess = g - max_rb
+
+    # Match bright chroma green screen + JPEG-compressed green fringe around dark outlines
+    is_bg = (
+        ((h >= 34) & (h <= 92) & (s >= 55) & (v >= 65) & (green_excess >= 24))
+        | ((h >= 34) & (h <= 92) & (green_excess >= 32))
+        | (green_excess >= 48)
+    )
+    alpha = np.where(is_bg, 0, 255).astype(np.uint8)
+
+    # Remove only tiny JPEG chroma specks (<10 px) while keeping thin shock lines, hearts & sparkles
+    num, labels, stats, _ = cv2.connectedComponentsWithStats((alpha > 0).astype(np.uint8))
+    keep = np.zeros_like(alpha, dtype=bool)
+    for i in range(1, num):
+        if stats[i, cv2.CC_STAT_AREA] >= 10:
+            keep |= labels == i
+    alpha[~keep] = 0
+
+    # Despill green halo on 1-2px opaque borders only
+    opaque = alpha > 0
+    kernel = np.ones((3, 3), np.uint8)
+    eroded = cv2.erode(opaque.astype(np.uint8), kernel, iterations=3) > 0
+    border = opaque & (~eroded)
+
+    out_rgb = rgb.copy()
+    despill = border & (g > max_rb + 6)
+    out_rgb[despill, 1] = np.clip(max_rb[despill] + 4, 0, 255).astype(np.uint8)
+    mild = border & (h >= 34) & (h <= 92) & (g > max_rb + 1)
+    out_rgb[mild, 1] = np.clip(max_rb[mild], 0, 255).astype(np.uint8)
+
+    return np.dstack([out_rgb, alpha])
+
+
+def _main_body_center_x(cell_alpha: np.ndarray) -> float:
+    """Compute horizontal center of the primary character body (ignoring detached hearts/splashes)."""
+    fg = (cell_alpha > 0).astype(np.uint8)
+    num, labels, stats, _ = cv2.connectedComponentsWithStats(fg)
+    if num <= 1:
+        return cell_alpha.shape[1] / 2.0
+    best_idx = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+    ys, xs = np.where(labels == best_idx)
+    # Upper-55% torso+head COM keeps head rock-steady across kicks/lunges/throws
+    y_cut = ys.min() + 0.55 * (ys.max() - ys.min() + 1)
+    body_xs = xs[ys <= y_cut]
+    return float(np.mean(body_xs)) if len(body_xs) > 0 else float(np.mean(xs))
+
+
+def process_waterfall_sheet_matched(
+    src_path: Path,
+    dst_path: Path,
+    cols: int,
+    rows: int,
+    cell_w: int,
+    cell_h: int,
+    ref_rc: tuple[int, int],
+    target_ref_h: int,
+    anchor_x: int | None = None,
+    bottom_margin: int = 2,
+    snap_x_split: bool = False,
+) -> np.ndarray:
+    """Extract frames by projection gaps, scale uniformly to match walk-sheet height, and lock feet & torso."""
+    raw = np.array(Image.open(src_path).convert("RGBA"))
+    clean = _clean_waterfall_green_bg(raw)
+    alpha = clean[:, :, 3]
+
+    # Split rows by empty horizontal green bands
+    row_runs = _merge_runs_to_count(_find_nonzero_runs(alpha.sum(axis=1) > 0, min_len=20), rows)
+    if len(row_runs) != rows:
+        raise RuntimeError(f"Expected {rows} rows in {src_path}, found {row_runs}")
+
+    raw_cells: list[list[np.ndarray]] = []
+    for r, (y0, y1) in enumerate(row_runs):
+        band = clean[y0:y1]
+        band_a = band[:, :, 3]
+        if snap_x_split:
+            # Handle ultra-tight 1px gap between adjacent FX/sprites
+            col_runs = _find_nonzero_runs(band_a.sum(axis=0) > 0, min_len=1)
+            # Only merge components that are genuinely close FX next to same sprite
+            merged: list[tuple[int, int]] = []
+            for seg in col_runs:
+                if merged and (seg[0] - merged[-1][1]) < 4 and len(col_runs) > cols:
+                    # Wait to check if merging exceeds expected quarter width
+                    if (seg[1] - merged[-1][0]) < (clean.shape[1] / cols) * 1.04:
+                        merged[-1] = (merged[-1][0], seg[1])
+                        continue
+                merged.append(seg)
+            col_runs = _merge_runs_to_count(merged, cols)
+        else:
+            col_runs = _merge_runs_to_count(_find_nonzero_runs(band_a.sum(axis=0) > 0, min_len=10), cols)
+        if len(col_runs) != cols:
+            raise RuntimeError(f"Expected {cols} cols in row {r} of {src_path}, found {col_runs}")
+
+        row_list: list[np.ndarray] = []
+        for c, (x0, x1) in enumerate(col_runs):
+            sub = band[:, x0:x1].copy()
+            ys, xs = np.where(sub[:, :, 3] > 0)
+            if len(ys) == 0:
+                raise RuntimeError(f"Empty frame ({r}, {c}) in {src_path}")
+            row_list.append(sub[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1])
+        raw_cells.append(row_list)
+
+    ref_h = raw_cells[ref_rc[0]][ref_rc[1]].shape[0]
+    scale = target_ref_h / ref_h
+
+    sheet = np.zeros((rows * cell_h, cols * cell_w, 4), dtype=np.uint8)
+    baseline_y = cell_h - bottom_margin
+    target_anchor_x = anchor_x if anchor_x is not None else (cell_w // 2)
+
+    for r in range(rows):
+        for c in range(cols):
+            cropped = raw_cells[r][c]
+            nw = max(1, int(round(cropped.shape[1] * scale)))
+            nh = max(1, int(round(cropped.shape[0] * scale)))
+            resized_rgb = cv2.resize(cropped[:, :, :3], (nw, nh), interpolation=cv2.INTER_NEAREST)
+            resized_a = cv2.resize(cropped[:, :, 3], (nw, nh), interpolation=cv2.INTER_NEAREST)
+            resized_a = np.where(resized_a >= 128, 255, 0).astype(np.uint8)
+
+            # Preserve thin white/cyan detached FX (shock ticks, sparkles) that INTER_NEAREST may skip
+            fx_area_a = cv2.resize(cropped[:, :, 3], (nw, nh), interpolation=cv2.INTER_AREA)
+            fx_area_rgb = cv2.resize(cropped[:, :, :3], (nw, nh), interpolation=cv2.INTER_AREA)
+            main_fg = (cropped[:, :, 3] > 0).astype(np.uint8)
+            n_cc, cc_lbl, cc_stats, _ = cv2.connectedComponentsWithStats(main_fg)
+            if n_cc > 2:
+                best_cc = 1 + int(np.argmax(cc_stats[1:, cv2.CC_STAT_AREA]))
+                fx_src_mask = ((cc_lbl > 0) & (cc_lbl != best_cc)).astype(np.uint8) * 255
+                fx_dst_a = cv2.resize(fx_src_mask, (nw, nh), interpolation=cv2.INTER_AREA)
+                revive = (resized_a == 0) & (fx_dst_a >= 80) & (fx_area_a >= 80)
+                resized_rgb[revive] = fx_area_rgb[revive]
+                resized_a[revive] = 255
+
+            resized = np.dstack([resized_rgb, resized_a])
+
+            ys, xs = np.where(resized[:, :, 3] > 0)
+            resized = resized[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1]
+            rh, rw = resized.shape[:2]
+
+            # Clamp only if truly overflowing cell bounds (never shrink character unnecessarily)
+            if rw > cell_w - 2:
+                fit = (cell_w - 2) / rw
+                rw = cell_w - 2
+                rh = max(1, int(round(rh * fit)))
+                resized = cv2.resize(resized, (rw, rh), interpolation=cv2.INTER_NEAREST)
+                resized[:, :, 3] = np.where(resized[:, :, 3] >= 128, 255, 0).astype(np.uint8)
+            if rh > cell_h - bottom_margin - 1:
+                fit = (cell_h - bottom_margin - 1) / rh
+                rh = cell_h - bottom_margin - 1
+                rw = max(1, int(round(rw * fit)))
+                resized = cv2.resize(resized, (rw, rh), interpolation=cv2.INTER_NEAREST)
+                resized[:, :, 3] = np.where(resized[:, :, 3] >= 128, 255, 0).astype(np.uint8)
+
+            body_cx = _main_body_center_x(resized[:, :, 3])
+            px = int(round(target_anchor_x - body_cx))
+            px = max(1, min(cell_w - rw - 1, px))
+            py = max(1, baseline_y - rh)
+
+            cx0 = c * cell_w + px
+            cy0 = r * cell_h + py
+            sheet[cy0 : cy0 + rh, cx0 : cx0 + rw] = resized
+
+    dst_path.parent.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(sheet, mode="RGBA").save(dst_path)
+    print(
+        f"[wf-sprite] {dst_path.relative_to(ROOT)} ({sheet.shape[1]}x{sheet.shape[0]}, "
+        f"{cols}x{rows} of {cell_w}x{cell_h}, scale={scale:.4f}, ref={ref_rc}->{target_ref_h}px)"
+    )
+    return sheet
+
+
+def _save_preview_gif(sheet: np.ndarray, cols: int, rows: int, cw: int, ch: int, out_path: Path, duration_ms: int, ref_walk_frame: np.ndarray | None = None) -> None:
+    zoom = 3
+    frames: list[Image.Image] = []
+    for r in range(rows):
+        for c in range(cols):
+            cell = sheet[r * ch : (r + 1) * ch, c * cw : (c + 1) * cw]
+            w_total = (cw + (ref_walk_frame.shape[1] + 8 if ref_walk_frame is not None else 0)) * zoom
+            bg = Image.new("RGBA", (w_total, ch * zoom), (30, 36, 54, 255))
+            ox = 0
+            if ref_walk_frame is not None:
+                rw_img = Image.fromarray(ref_walk_frame, mode="RGBA").resize(
+                    (ref_walk_frame.shape[1] * zoom, ch * zoom), Image.Resampling.NEAREST
+                )
+                bg.alpha_composite(rw_img, (0, 0))
+                ox = (ref_walk_frame.shape[1] + 8) * zoom
+            c_img = Image.fromarray(cell, mode="RGBA").resize((cw * zoom, ch * zoom), Image.Resampling.NEAREST)
+            bg.alpha_composite(c_img, (ox, 0))
+            frames.append(bg.convert("RGB"))
+    frames[0].save(out_path, save_all=True, append_images=frames[1:], duration=duration_ms, loop=0)
+
+
 def process_waterfall_action_sheets() -> None:
-    """Process the 4 Chapter 3 Waterfall action sheets and write a verification contact sheet."""
+    """Process all Chapter 3 Waterfall action sheets proportion-matched to me_walk & gf_walk."""
     specs = [
-        ("me_waterfall_actions_raw.png", "me_waterfall_actions.png", 4, 1),
-        ("gf_waterfall_block_raw.png", "gf_waterfall_block.png", 4, 2),
-        ("gf_waterfall_selfie_raw.png", "gf_waterfall_selfie.png", 4, 1),
-        ("me_climb_slip_raw.png", "me_climb_slip.png", 3, 1),
+        # (raw, out, cols, rows, cell_w, cell_h, ref_rc, target_h, anchor_x, snap_x)
+        ("me_waterfall_actions_raw.png", "me_waterfall_actions.png", 4, 2, 80, 64, (0, 0), 54, 34, False),
+        ("gf_waterfall_walk_phone_raw.png", "gf_waterfall_walk_phone.png", 4, 1, 64, 64, (0, 1), 56, 32, False),
+        ("gf_waterfall_selfie_raw.png", "gf_waterfall_selfie.png", 4, 2, 64, 64, (0, 3), 56, 32, False),
+        ("gf_block_kick_raw.png", "gf_block_kick.png", 4, 1, 80, 64, (0, 0), 56, 48, False),
+        ("gf_block_punch_raw.png", "gf_block_punch.png", 4, 1, 80, 64, (0, 3), 56, 48, False),
+        ("gf_block_kiss_raw.png", "gf_block_kiss.png", 4, 1, 80, 64, (0, 0), 56, 46, True),
+        ("gf_block_dodge_raw.png", "gf_block_dodge.png", 4, 1, 80, 64, (0, 0), 56, 44, False),
     ]
-    results: list[tuple[str, np.ndarray, int, int]] = []
-    for raw_name, out_name, cols, rows in specs:
+    results: list[tuple[str, np.ndarray, int, int, int, int]] = []
+    for raw_name, out_name, cols, rows, cw, ch, ref_rc, target_h, anchor_x, snap_x in specs:
         src = RAW_DIR / raw_name
         dst = OUT_SPRITES_DIR / out_name
         if not src.exists():
             print(f"[skip] missing {src.relative_to(ROOT)}")
             continue
-        sheet = process_grid_action_sheet(src, dst, cols, rows)
-        results.append((out_name, sheet, cols, rows))
+        sheet = process_waterfall_sheet_matched(
+            src, dst, cols, rows, cw, ch, ref_rc, target_h, anchor_x=anchor_x, snap_x_split=snap_x
+        )
+        results.append((out_name, sheet, cols, rows, cw, ch))
+
+    # Keep me_climb_slip.png processed with its existing 64x64 pipeline
+    slip_src = RAW_DIR / "me_climb_slip_raw.png"
+    if slip_src.exists():
+        slip_sheet = process_grid_action_sheet(slip_src, OUT_SPRITES_DIR / "me_climb_slip.png", 3, 1, 64, 64)
+        results.append(("me_climb_slip.png", slip_sheet, 3, 1, 64, 64))
 
     if not results:
         return
 
-    # Build 3x zoomed contact sheet on dark checkerboard/slate so white FX & transparency edges stand out
-    zoom = 3
+    # Reference idle frames from me_walk & gf_walk for side-by-side proportion verification
+    me_walk = np.array(Image.open(OUT_SPRITES_DIR / "me_walk.png").convert("RGBA"))
+    gf_walk = np.array(Image.open(OUT_SPRITES_DIR / "gf_walk.png").convert("RGBA"))
+    me_ref_idle = me_walk[128:192, 48:96]   # facing right idle (row 2, col 1)
+    gf_ref_idle = gf_walk[64:128, 48:96]    # facing left idle (row 1, col 1)
+
+    # Save animated verification GIFs
+    SCRIPTS_DIR.mkdir(parents=True, exist_ok=True)
+    for out_name, sheet, cols, rows, cw, ch in results:
+        if out_name == "me_waterfall_actions.png":
+            _save_preview_gif(sheet, cols, rows, cw, ch, SCRIPTS_DIR / "ch3_me_waterfall.gif", 220, me_ref_idle)
+        elif out_name == "gf_waterfall_walk_phone.png":
+            _save_preview_gif(sheet, cols, rows, cw, ch, SCRIPTS_DIR / "ch3_gf_walk_phone.gif", 145, gf_ref_idle)
+        elif out_name == "gf_waterfall_selfie.png":
+            _save_preview_gif(sheet, cols, rows, cw, ch, SCRIPTS_DIR / "ch3_gf_selfie.gif", 240, gf_ref_idle)
+        elif out_name.startswith("gf_block_"):
+            stem = out_name.replace(".png", "")
+            _save_preview_gif(sheet, cols, rows, cw, ch, SCRIPTS_DIR / f"ch3_{stem}.gif", 170, gf_ref_idle)
+
+    # Build 2x zoomed contact sheet with red ground/head guide lines next to walk idle reference
+    zoom = 2
     pad = 12
-    canvas_w = max(cols * 64 * zoom for _, _, cols, _ in results) + pad * 2
-    canvas_h = sum(rows * 64 * zoom + 28 for _, _, _, rows in results) + pad
+    ref_w = 48 * zoom
+    canvas_w = max(ref_w + 10 + cols * cw * zoom for _, _, cols, _, cw, _ in results) + pad * 2
+    canvas_h = sum(rows * ch * zoom + 28 for _, _, _, rows, _, ch in results) + pad
     preview = Image.new("RGBA", (canvas_w, canvas_h), (24, 24, 42, 255))
     draw = ImageDraw.Draw(preview)
 
     y = pad
-    for name, sheet, cols, rows in results:
-        draw.text((pad, y), f"{name} ({cols}x{rows})", fill=(253, 224, 71, 255))
+    for name, sheet, cols, rows, cw, ch in results:
+        is_me = name.startswith("me_")
+        ref_frame = me_ref_idle if is_me else gf_ref_idle
+        head_y = 8 if is_me else 6
+        draw.text((pad, y), f"{name} ({cols}x{rows} of {cw}x{ch}) | REF = {'me_walk' if is_me else 'gf_walk'} idle", fill=(253, 224, 71, 255))
         y += 18
         for r in range(rows):
-            for c in range(cols):
-                x = pad + c * 64 * zoom
-                ry = y + r * 64 * zoom
-                bg_col = (44, 52, 74, 255) if (r + c) % 2 == 0 else (34, 40, 60, 255)
-                draw.rectangle([x, ry, x + 64 * zoom - 1, ry + 64 * zoom - 1], fill=bg_col, outline=(100, 116, 139, 180))
-                cell = sheet[r * 64 : (r + 1) * 64, c * 64 : (c + 1) * 64]
-                cell_img = Image.fromarray(cell, mode="RGBA").resize((64 * zoom, 64 * zoom), Image.Resampling.NEAREST)
-                preview.alpha_composite(cell_img, (x, ry))
-        y += rows * 64 * zoom + 10
+            ry = y + r * ch * zoom
+            # Draw reference walk frame on far left
+            draw.rectangle([pad, ry, pad + ref_w - 1, ry + ch * zoom - 1], fill=(56, 36, 56, 255), outline=(251, 146, 60, 200))
+            r_img = Image.fromarray(ref_frame, mode="RGBA").resize((ref_w, ch * zoom), Image.Resampling.NEAREST)
+            preview.alpha_composite(r_img, (pad, ry))
 
-    SCRIPTS_DIR.mkdir(parents=True, exist_ok=True)
+            for c in range(cols):
+                x = pad + ref_w + 10 + c * cw * zoom
+                bg_col = (44, 52, 74, 255) if (r + c) % 2 == 0 else (34, 40, 60, 255)
+                draw.rectangle([x, ry, x + cw * zoom - 1, ry + ch * zoom - 1], fill=bg_col, outline=(100, 116, 139, 180))
+                cell = sheet[r * ch : (r + 1) * ch, c * cw : (c + 1) * cw]
+                cell_img = Image.fromarray(cell, mode="RGBA").resize((cw * zoom, ch * zoom), Image.Resampling.NEAREST)
+                preview.alpha_composite(cell_img, (x, ry))
+
+            # Horizontal guide lines: top of reference head (cyan) & feet baseline (red)
+            line_end = pad + ref_w + 10 + cols * cw * zoom
+            draw.line([(pad, ry + head_y * zoom), (line_end, ry + head_y * zoom)], fill=(56, 189, 248, 120), width=1)
+            draw.line([(pad, ry + 62 * zoom), (line_end, ry + 62 * zoom)], fill=(248, 113, 113, 140), width=1)
+        y += rows * ch * zoom + 10
+
     out_preview = SCRIPTS_DIR / "preview_ch3_waterfall.png"
     preview.convert("RGB").save(out_preview)
     print(f"[preview] saved {out_preview.relative_to(ROOT)}")

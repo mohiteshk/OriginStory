@@ -166,6 +166,23 @@ const CLIFF_JUMP_TRIGGER: CircleTrigger = {
 const GF_SPLASH_PORTRAITS = ['gf_happy', 'gf_uneasy', 'gf_scared', 'gf_drenched'];
 const SPLASH_TARGET_HITS = 4;
 
+// Exact uniform 0.75x pixel scale across ALL waterfall sheets (48x64 -> 36x48, 64x64 -> 48x48, 80x64 -> 60x48)
+const WF_WALK_DISPLAY_W = 36;
+const WF_WALK_DISPLAY_H = 48;
+const WF_ACTION_DISPLAY_W = 48;
+const WF_ACTION_DISPLAY_H = 48;
+const WF_WIDE_DISPLAY_W = 60;
+const WF_WIDE_DISPLAY_H = 48;
+const ME_WF_ANCHOR_X = 34 / 80;
+const GF_BLOCK_ANCHOR_X: Record<BlockVariant, number> = {
+  kick: 48 / 80,
+  punch: 48 / 80,
+  kiss: 46 / 80,
+  dodge: 44 / 80
+};
+
+type PlayerActionPhase = 'walk' | 'crouch_in' | 'charge' | 'throw' | 'recover';
+
 type HoldKind = 'dry' | 'mossy' | 'gold';
 
 export class Chapter3WaterfallScene extends Phaser.Scene {
@@ -180,6 +197,7 @@ export class Chapter3WaterfallScene extends Phaser.Scene {
   private gf!: Phaser.GameObjects.Sprite;
   private jumper!: Phaser.GameObjects.Sprite;
   private playerDir: WalkDir = 'right';
+  private playerActionPhase: PlayerActionPhase = 'walk';
   private playerActionLockedUntil = 0;
 
   private objectiveText!: Phaser.GameObjects.Text;
@@ -213,6 +231,7 @@ export class Chapter3WaterfallScene extends Phaser.Scene {
   // GF dynamic dry-shore ↔ selfie ↔ terrified ↔ cool-block AI
   private gfState: GfAiState = 'dry_shore';
   private gfStateTimer = 3.4;
+  private gfSelfieChecked = false;
   private gfTarget = { x: 478, y: 184 };
   private gfBlockVariant: BlockVariant = 'kick';
   private gfSelfieCount = 0;
@@ -283,6 +302,7 @@ export class Chapter3WaterfallScene extends Phaser.Scene {
   public create(): void {
     this.beat = 'intro';
     this.playerDir = 'right';
+    this.playerActionPhase = 'walk';
     this.playerActionLockedUntil = 0;
     this.splashScore = 0;
     this.splashHits = 0;
@@ -297,6 +317,7 @@ export class Chapter3WaterfallScene extends Phaser.Scene {
 
     this.gfState = 'dry_shore';
     this.gfStateTimer = 2.6;
+    this.gfSelfieChecked = false;
     this.gfTarget = { ...GF_DRY_PERCHES[0] };
     this.gfSelfieCount = 0;
     this.splashProjectiles = [];
@@ -353,10 +374,11 @@ export class Chapter3WaterfallScene extends Phaser.Scene {
       .setDepth(650)
       .setScrollFactor(0);
 
-    // GF starts on the dry shore safe zone
+    // GF starts on the dry shore safe zone (exact 0.75 uniform scale matching action sheets)
     this.gf = this.add
       .sprite(this.gfTarget.x, this.gfTarget.y, 'gf_walk', getIdleFrame('left'))
-      .setDisplaySize(38, 50)
+      .setDisplaySize(WF_WALK_DISPLAY_W, WF_WALK_DISPLAY_H)
+      .setOrigin(0.5, 0.5)
       .setDepth(24);
 
     this.gfAlertBadge = this.add
@@ -378,10 +400,11 @@ export class Chapter3WaterfallScene extends Phaser.Scene {
       .circle(this.gf.x, this.gf.y - 8, 22, 0xffffff, 0)
       .setDepth(46);
 
-    // Me starts on the shallow shoreline
+    // Me starts on the shallow shoreline (exact 0.75 uniform scale matching action sheets)
     this.player = this.add
       .sprite(306, 256, 'me_walk', getIdleFrame('right'))
-      .setDisplaySize(36, 48)
+      .setDisplaySize(WF_WALK_DISPLAY_W, WF_WALK_DISPLAY_H)
+      .setOrigin(0.5, 0.5)
       .setDepth(30);
 
     this.cliffMarker = this.add
@@ -644,30 +667,41 @@ export class Chapter3WaterfallScene extends Phaser.Scene {
     this.setHeaderStatus(`${modeTag}SPLASH ${this.splashHits}/${SPLASH_TARGET_HITS} | PTS ${this.splashScore}`);
   }
 
-  private setPlayerActionSprite(animKey: string, width = 46, height = 46): void {
+  private setPlayerActionSprite(animKey: string): void {
     if (!this.textures.exists('me_waterfall_actions') || !this.anims.exists(animKey)) return;
-    this.player.setDisplaySize(width, height);
+    const faceLeft = this.gf.x < this.player.x;
+    this.player.setFlipX(faceLeft);
+    this.player.setOrigin(faceLeft ? 1 - ME_WF_ANCHOR_X : ME_WF_ANCHOR_X, 0.5);
+    this.player.setDisplaySize(WF_WIDE_DISPLAY_W, WF_WIDE_DISPLAY_H);
     this.player.anims.play(animKey, true);
-    this.player.setFlipX(this.gf.x < this.player.x);
   }
 
   private restorePlayerWalkSprite(): void {
+    this.playerActionPhase = 'walk';
     this.player.setFlipX(false);
+    this.player.setOrigin(0.5, 0.5);
     this.player.setTexture('me_walk', getIdleFrame(this.playerDir));
-    this.player.setDisplaySize(36, 48);
+    this.player.setDisplaySize(WF_WALK_DISPLAY_W, WF_WALK_DISPLAY_H);
   }
 
-  private setGfActionSprite(animKey: string): void {
+  private setGfActionSprite(animKey: string, wideAnchorX?: number): void {
     if (!this.anims.exists(animKey)) return;
     this.gf.setFlipX(false);
-    this.gf.setDisplaySize(48, 48);
+    if (wideAnchorX !== undefined) {
+      this.gf.setOrigin(wideAnchorX, 0.5);
+      this.gf.setDisplaySize(WF_WIDE_DISPLAY_W, WF_WIDE_DISPLAY_H);
+    } else {
+      this.gf.setOrigin(0.5, 0.5);
+      this.gf.setDisplaySize(WF_ACTION_DISPLAY_W, WF_ACTION_DISPLAY_H);
+    }
     this.gf.anims.play(animKey, true);
   }
 
   private restoreGfWalkSprite(): void {
     this.gf.setFlipX(false);
+    this.gf.setOrigin(0.5, 0.5);
     this.gf.setTexture('gf_walk', getIdleFrame('left'));
-    this.gf.setDisplaySize(38, 50);
+    this.gf.setDisplaySize(WF_WALK_DISPLAY_W, WF_WALK_DISPLAY_H);
   }
 
   private computeThrowVelocity(power: number): { vx: number; vy: number; mega: boolean } {
@@ -686,8 +720,9 @@ export class Chapter3WaterfallScene extends Phaser.Scene {
   private fireSplashArc(power: number): void {
     this.activityGuard.markAction(this.time.now, 1);
     SoundFX.splash();
-    this.setPlayerActionSprite('me_wf_throw', 48, 48);
-    this.playerActionLockedUntil = this.time.now + 320;
+    this.playerActionPhase = 'throw';
+    this.setPlayerActionSprite('me_wf_throw');
+    this.playerActionLockedUntil = this.time.now + 180;
 
     const tex = this.textures.exists('splash_burst') ? 'splash_burst' : 'splash';
     const startX = this.player.x + (this.gf.x >= this.player.x ? 12 : -12);
@@ -709,8 +744,8 @@ export class Chapter3WaterfallScene extends Phaser.Scene {
       return;
     }
     this.gfState = 'terrified';
-    // Shorter telegraph in Pro Mode so players have to time mega splashes tighter
-    this.gfStateTimer = SaveManager.isProMode() ? 0.24 : 0.42;
+    // Enough time for her 4-frame mildly-afraid anticipation sequence to read clearly
+    this.gfStateTimer = SaveManager.isProMode() ? 0.36 : 0.46;
     this.setGfActionSprite('gf_wf_terrified');
     this.gfAlertBadge.setVisible(true).setPosition(this.gf.x, this.gf.y - 36).setScale(1.25);
     this.tweens.add({ targets: this.gfAlertBadge, scale: 1, duration: 120, ease: 'Back.Out' });
@@ -723,7 +758,7 @@ export class Chapter3WaterfallScene extends Phaser.Scene {
     this.gfState = 'blocking';
     this.gfStateTimer = 0.72;
     this.gfAlertBadge.setVisible(false);
-    this.setGfActionSprite(`gf_wf_block_${picked.kind}`);
+    this.setGfActionSprite(`gf_wf_block_${picked.kind}`, GF_BLOCK_ANCHOR_X[picked.kind]);
     SoundFX.bump();
     this.spawnFloatLabel(this.gf.x, this.gf.y - 30, picked.label, picked.color);
 
@@ -1336,12 +1371,18 @@ export class Chapter3WaterfallScene extends Phaser.Scene {
         this.splashCharging = true;
         this.splashPower = 0.22;
         this.splashDir = 1;
-        this.setPlayerActionSprite('me_wf_scoop', 46, 46);
+        this.playerActionPhase = 'crouch_in';
+        this.setPlayerActionSprite('me_wf_crouch_in');
         if (this.gfState === 'selfie_pose' || this.gfState === 'selfie_flash' || this.gfState === 'to_selfie') {
           this.enterGfTerrified();
         }
-      } else if (this.splashPower > 0.36) {
-        this.setPlayerActionSprite('me_wf_charge', 46, 46);
+      } else if (
+        this.playerActionPhase === 'crouch_in' &&
+        !this.player.anims.isPlaying &&
+        this.splashPower > 0.34
+      ) {
+        this.playerActionPhase = 'charge';
+        this.setPlayerActionSprite('me_wf_charge');
       }
 
       this.activityGuard.markAction(time, 0.2);
@@ -1367,29 +1408,41 @@ export class Chapter3WaterfallScene extends Phaser.Scene {
         if (this.inWaterZone) {
           this.fireSplashArc(this.splashPower);
         } else {
-          this.restorePlayerWalkSprite();
+          this.playerActionPhase = 'recover';
+          this.setPlayerActionSprite('me_wf_recover');
+          this.playerActionLockedUntil = time + 220;
         }
       }
 
       if (!lockedThrowing) {
-        const vec = this.controls.getVector();
-        const speed = 132;
-        if (Math.abs(vec.x) > 0.15 || Math.abs(vec.y) > 0.15) {
-          this.activityGuard.markAction(time, 0.05);
+        if (this.playerActionPhase === 'throw') {
+          this.playerActionPhase = 'recover';
+          this.setPlayerActionSprite('me_wf_recover');
+          this.playerActionLockedUntil = time + 220;
+        } else {
+          if (this.playerActionPhase === 'recover') {
+            this.restorePlayerWalkSprite();
+          }
+
+          const vec = this.controls.getVector();
+          const speed = 132;
+          if (Math.abs(vec.x) > 0.15 || Math.abs(vec.y) > 0.15) {
+            this.activityGuard.markAction(time, 0.05);
+          }
+          const next = moveWithinZones(
+            this.player.x,
+            this.player.y,
+            vec.x * speed * dt,
+            vec.y * speed * dt,
+            WATERFALL_WALKABLES,
+            [GF_DRY_SHORE_BLOCKER]
+          );
+          this.player.setPosition(next.x, next.y);
+          if (this.player.texture.key !== 'me_walk') {
+            this.restorePlayerWalkSprite();
+          }
+          this.playerDir = updateCharacterWalkState(this.player, 'me_walk', vec.x, vec.y, this.playerDir);
         }
-        const next = moveWithinZones(
-          this.player.x,
-          this.player.y,
-          vec.x * speed * dt,
-          vec.y * speed * dt,
-          WATERFALL_WALKABLES,
-          [GF_DRY_SHORE_BLOCKER]
-        );
-        this.player.setPosition(next.x, next.y);
-        if (this.player.texture.key !== 'me_walk') {
-          this.restorePlayerWalkSprite();
-        }
-        this.playerDir = updateCharacterWalkState(this.player, 'me_walk', vec.x, vec.y, this.playerDir);
       }
     }
 
@@ -1505,7 +1558,7 @@ export class Chapter3WaterfallScene extends Phaser.Scene {
           this.gfState = 'selfie_pose';
           this.gfStateTimer = 1.6;
           this.gfSelfieCount++;
-          this.setGfActionSprite('gf_wf_selfie_pose');
+          this.setGfActionSprite('gf_wf_selfie_enter');
           this.spawnFloatLabel(this.gf.x, this.gf.y - 30, 'SAY CHEESE! 📸', '#fde68a');
         } else {
           this.gfState = 'dry_shore';
@@ -1528,7 +1581,8 @@ export class Chapter3WaterfallScene extends Phaser.Scene {
       this.gfStateTimer -= dt;
       if (this.gfStateTimer <= 0) {
         this.gfState = 'selfie_flash';
-        this.gfStateTimer = 0.65;
+        this.gfStateTimer = 0.92;
+        this.gfSelfieChecked = false;
         this.setGfActionSprite('gf_wf_selfie_flash');
         SoundFX.cameraShutter();
         this.shutterFlashOverlay.setPosition(this.gf.x - 10, this.gf.y - 10).setAlpha(0.85).setScale(0.6);
@@ -1544,6 +1598,10 @@ export class Chapter3WaterfallScene extends Phaser.Scene {
 
     if (this.gfState === 'selfie_flash') {
       this.gfStateTimer -= dt;
+      if (!this.gfSelfieChecked && this.gfStateTimer <= 0.42) {
+        this.gfSelfieChecked = true;
+        this.setGfActionSprite('gf_wf_selfie_check');
+      }
       if (this.gfStateTimer <= 0) {
         this.sendGfBackToDryShore();
       }

@@ -9,6 +9,8 @@ export const JUMP_FRAME_HEIGHT = 64;
 export const FLEX_FRAME_WIDTH = 64;
 export const FLEX_FRAME_HEIGHT = 64;
 export const WATERFALL_ACTION_FRAME_SIZE = 64;
+export const WATERFALL_WIDE_FRAME_WIDTH = 80;
+export const WATERFALL_WIDE_FRAME_HEIGHT = 64;
 
 const DIR_ROW: Record<WalkDir, number> = {
   down: 0,
@@ -155,60 +157,178 @@ export function registerFlexAnimations(scene: Phaser.Scene, sheetKey = 'me_flex'
 
 export function registerWaterfallActionAnimations(scene: Phaser.Scene): void {
   if (scene.textures.exists('me_waterfall_actions')) {
-    const createSingle = (key: string, frame: number) => {
-      if (!scene.anims.exists(key)) {
-        scene.anims.create({
-          key,
-          frames: [{ key: 'me_waterfall_actions', frame }],
-          frameRate: 1,
-          repeat: 0
-        });
-      }
-    };
-    createSingle('me_wf_ready', 0);
-    createSingle('me_wf_scoop', 1);
-    createSingle('me_wf_charge', 2);
-    createSingle('me_wf_throw', 3);
-  }
+    const tex = scene.textures.get('me_waterfall_actions');
+    const hasEightFrames = tex.frameTotal >= 9; // __BASE + 8 frames (4x2 of 80x64)
 
-  if (scene.textures.exists('gf_waterfall_block')) {
-    const variants: Array<{ name: string; windup: number; impact: number }> = [
-      { name: 'kick', windup: 0, impact: 4 },
-      { name: 'punch', windup: 1, impact: 5 },
-      { name: 'kiss', windup: 2, impact: 6 },
-      { name: 'dodge', windup: 3, impact: 7 }
-    ];
-    for (const v of variants) {
-      const key = `gf_wf_block_${v.name}`;
-      if (!scene.anims.exists(key)) {
+    if (hasEightFrames) {
+      if (!scene.anims.exists('me_wf_crouch_in')) {
         scene.anims.create({
-          key,
+          key: 'me_wf_crouch_in',
           frames: [
-            { key: 'gf_waterfall_block', frame: v.windup },
-            { key: 'gf_waterfall_block', frame: v.impact }
+            { key: 'me_waterfall_actions', frame: 0 },
+            { key: 'me_waterfall_actions', frame: 1 },
+            { key: 'me_waterfall_actions', frame: 2 }
           ],
-          frameRate: 6,
+          frameRate: 12,
           repeat: 0
         });
       }
+      if (!scene.anims.exists('me_wf_charge')) {
+        scene.anims.create({
+          key: 'me_wf_charge',
+          frames: [
+            { key: 'me_waterfall_actions', frame: 2 },
+            { key: 'me_waterfall_actions', frame: 3 }
+          ],
+          frameRate: 8,
+          repeat: 0
+        });
+      }
+      if (!scene.anims.exists('me_wf_throw')) {
+        scene.anims.create({
+          key: 'me_wf_throw',
+          frames: [
+            { key: 'me_waterfall_actions', frame: 4 },
+            { key: 'me_waterfall_actions', frame: 5 }
+          ],
+          frameRate: 13,
+          repeat: 0
+        });
+      }
+      if (!scene.anims.exists('me_wf_recover')) {
+        scene.anims.create({
+          key: 'me_wf_recover',
+          frames: [
+            { key: 'me_waterfall_actions', frame: 6 },
+            { key: 'me_waterfall_actions', frame: 7 }
+          ],
+          frameRate: 9,
+          repeat: 0
+        });
+      }
+    } else {
+      const createSingle = (key: string, frame: number) => {
+        if (!scene.anims.exists(key)) {
+          scene.anims.create({
+            key,
+            frames: [{ key: 'me_waterfall_actions', frame }],
+            frameRate: 1,
+            repeat: 0
+          });
+        }
+      };
+      createSingle('me_wf_crouch_in', 1);
+      createSingle('me_wf_charge', 2);
+      createSingle('me_wf_throw', 3);
+      createSingle('me_wf_recover', 0);
     }
   }
 
+  // Her 4-frame phone-walk cycle facing left
+  if (scene.textures.exists('gf_waterfall_walk_phone') && !scene.anims.exists('gf_wf_selfie_walk')) {
+    scene.anims.create({
+      key: 'gf_wf_selfie_walk',
+      frames: [
+        { key: 'gf_waterfall_walk_phone', frame: 0 },
+        { key: 'gf_waterfall_walk_phone', frame: 1 },
+        { key: 'gf_waterfall_walk_phone', frame: 2 },
+        { key: 'gf_waterfall_walk_phone', frame: 3 }
+      ],
+      frameRate: 7,
+      repeat: -1
+    });
+  }
+
+  // Her 4-frame cool block reactions (separate 4x1 sheets of 80x64)
+  const blockSpecs: Array<{ name: string; sheet: string; frameRate: number }> = [
+    { name: 'kick', sheet: 'gf_block_kick', frameRate: 9 },
+    { name: 'punch', sheet: 'gf_block_punch', frameRate: 9 },
+    { name: 'kiss', sheet: 'gf_block_kiss', frameRate: 7 },
+    { name: 'dodge', sheet: 'gf_block_dodge', frameRate: 8 }
+  ];
+  for (const v of blockSpecs) {
+    const key = `gf_wf_block_${v.name}`;
+    if (scene.textures.exists(v.sheet) && !scene.anims.exists(key)) {
+      scene.anims.create({
+        key,
+        frames: [
+          { key: v.sheet, frame: 0 },
+          { key: v.sheet, frame: 1 },
+          { key: v.sheet, frame: 2 },
+          { key: v.sheet, frame: 3 }
+        ],
+        frameRate: v.frameRate,
+        repeat: 0
+      });
+    }
+  }
+
+  // Her 4x2 selfie & mildly-afraid sheet (64x64 cells)
   if (scene.textures.exists('gf_waterfall_selfie')) {
-    const createSelfie = (key: string, frame: number) => {
-      if (!scene.anims.exists(key)) {
+    const tex = scene.textures.get('gf_waterfall_selfie');
+    const hasEightFrames = tex.frameTotal >= 9;
+
+    if (hasEightFrames) {
+      if (!scene.anims.exists('gf_wf_selfie_enter')) {
         scene.anims.create({
-          key,
-          frames: [{ key: 'gf_waterfall_selfie', frame }],
+          key: 'gf_wf_selfie_enter',
+          frames: [
+            { key: 'gf_waterfall_selfie', frame: 0 },
+            { key: 'gf_waterfall_selfie', frame: 1 }
+          ],
+          frameRate: 7,
+          repeat: 0
+        });
+      }
+      if (!scene.anims.exists('gf_wf_selfie_flash')) {
+        scene.anims.create({
+          key: 'gf_wf_selfie_flash',
+          frames: [
+            { key: 'gf_waterfall_selfie', frame: 2 },
+            { key: 'gf_waterfall_selfie', frame: 1 },
+            { key: 'gf_waterfall_selfie', frame: 2 }
+          ],
+          frameRate: 9,
+          repeat: 0
+        });
+      }
+      if (!scene.anims.exists('gf_wf_selfie_check')) {
+        scene.anims.create({
+          key: 'gf_wf_selfie_check',
+          frames: [{ key: 'gf_waterfall_selfie', frame: 3 }],
           frameRate: 1,
           repeat: 0
         });
       }
-    };
-    createSelfie('gf_wf_selfie_walk', 0);
-    createSelfie('gf_wf_selfie_pose', 1);
-    createSelfie('gf_wf_selfie_flash', 2);
-    createSelfie('gf_wf_terrified', 3);
+      if (!scene.anims.exists('gf_wf_terrified')) {
+        scene.anims.create({
+          key: 'gf_wf_terrified',
+          frames: [
+            { key: 'gf_waterfall_selfie', frame: 4 },
+            { key: 'gf_waterfall_selfie', frame: 5 },
+            { key: 'gf_waterfall_selfie', frame: 6 },
+            { key: 'gf_waterfall_selfie', frame: 7 }
+          ],
+          frameRate: 11,
+          repeat: 0
+        });
+      }
+    } else {
+      const createSelfie = (key: string, frame: number) => {
+        if (!scene.anims.exists(key)) {
+          scene.anims.create({
+            key,
+            frames: [{ key: 'gf_waterfall_selfie', frame }],
+            frameRate: 1,
+            repeat: 0
+          });
+        }
+      };
+      createSelfie('gf_wf_selfie_enter', 1);
+      createSelfie('gf_wf_selfie_flash', 2);
+      createSelfie('gf_wf_selfie_check', 1);
+      createSelfie('gf_wf_terrified', 3);
+    }
   }
 
   if (scene.textures.exists('me_climb_slip')) {
